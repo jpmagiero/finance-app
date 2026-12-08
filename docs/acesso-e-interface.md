@@ -59,6 +59,9 @@ envia a API para /api no mesmo host. Vite encaminha ao backend por proxy.
 ## Fluxos disponíveis
 
 - Login/logout individual, sessão após recarregar e alteração da própria senha.
+- O seletor **Tema** na tela de login e no menu lateral alterna entre **Sistema**,
+  **Claro** e **Escuro**. A preferência é salva neste navegador. **Sistema**
+  acompanha as mudanças de aparência do dispositivo.
 - Dashboard por período financeiro e pessoa, resultado do período, receitas,
   despesas, valores pendentes separados, fluxo por dia e despesas por categoria.
 - Lançamentos: criar receita/despesa/transferência, pessoa/conta/favorecido opcionais,

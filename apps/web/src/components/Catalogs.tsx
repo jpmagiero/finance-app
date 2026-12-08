@@ -113,7 +113,10 @@ export function CatalogsView({
             return (
               <article key={item.id} className="catalog-row">
                 <div className="catalog-name">
-                  <span className="color-dot" style={{ background: item.color || "#176653" }} />
+                  <span
+                    className="color-dot"
+                    style={{ backgroundColor: item.color || undefined }}
+                  />
                   <div>
                     <strong>{item.name}</strong>
                     <p className="muted">

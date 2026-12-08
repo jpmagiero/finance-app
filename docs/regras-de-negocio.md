@@ -174,10 +174,9 @@ duas tabelas de preferencias. Isso mantem as configuracoes compartilhadas claras
 | monthlyPeriodStartDay | 1 | API permite 1 a 28; altera os limites do periodo financeiro |
 | includePendingInReports | true | Dashboard inclui pending e confirmed, exclui canceled |
 
-PUT atual faz atualizacao parcial/upsert da configuracao. Tema pode ficar no
-frontend/localStorage quando for implementado. `user_settings`, preferencia de
-pessoa/conta e dashboard individual ficaram fora. Settings nao inclui a opcao
-de somar canceladas; essa sugestao inicial foi descartada do modelo atual.
+O PUT faz atualização parcial da configuração. O tema é uma preferência do
+frontend salva no navegador. `user_settings`, preferência de pessoa/conta e
+dashboard individual ficaram fora. Relatórios excluem lançamentos cancelados.
 
 ## Relatorios e previsoes
 

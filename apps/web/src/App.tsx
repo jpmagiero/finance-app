@@ -16,22 +16,25 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { BudgetsView } from "./components/BudgetsView";
 import { CatalogsView } from "./components/Catalogs";
 import { ExpenseShareConfirmation, ExpenseShareForm } from "./components/ExpenseShares";
 import { Modal } from "./components/Modal";
 import { RecurringView } from "./components/RecurringView";
 import { SettingsView } from "./components/SettingsView";
+import { ThemeSelect } from "./components/ThemeSelect";
 import { TransactionForm } from "./components/TransactionForm";
 import { ApiError, api, query, setCsrfToken } from "./lib/api";
 import type { Catalogs, Dashboard, Transaction, TransactionPage } from "./lib/models";
 import { statusLabels, typeLabels } from "./lib/models";
 import { dateLabel, money, today } from "./lib/money";
+import { useThemePreference } from "./lib/theme";
 
 const emptyFilters = { type: "", status: "", accountId: "", categoryId: "", tagId: "", search: "" };
 type Section = "dashboard" | "transactions" | "catalogs" | "settings" | "recurring" | "budgets";
 export function App() {
+  const [themePreference, setThemePreference] = useThemePreference();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [checking, setChecking] = useState(true),
     [sessionError, setSessionError] = useState("");
@@ -73,9 +76,11 @@ export function App() {
         <p role="status">Abrindo sua casa financeira…</p>
       </main>
     );
+  const themeSelect = <ThemeSelect preference={themePreference} onChange={setThemePreference} />;
   if (!session)
     return (
       <Login
+        themeSelect={themeSelect}
         onSuccess={signIn}
         connectionError={sessionError}
         retry={() => {
@@ -88,6 +93,7 @@ export function App() {
     <Workspace
       key={session.user.id}
       session={session}
+      themeSelect={themeSelect}
       onLogout={() => {
         setCsrfToken("");
         setSession(null);
@@ -100,7 +106,9 @@ function Login({
   onSuccess,
   connectionError,
   retry,
+  themeSelect,
 }: {
+  themeSelect: ReactNode;
   onSuccess: (value: AuthSession) => void;
   connectionError: string;
   retry: () => void;
@@ -147,6 +155,7 @@ function Login({
         <small>Controle financeiro pessoal e familiar</small>
       </section>
       <section className="login-content">
+        {themeSelect}
         <div className="login-card">
           <p className="eyebrow">BEM-VINDO DE VOLTA</p>
           <h2>Entre na sua casa</h2>
@@ -191,7 +200,15 @@ function Login({
   );
 }
 
-function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
+function Workspace({
+  session,
+  onLogout,
+  themeSelect,
+}: {
+  session: AuthSession;
+  onLogout: () => void;
+  themeSelect: ReactNode;
+}) {
   const [section, setSection] = useState<Section>("dashboard"),
     [month, setMonth] = useState(today().slice(0, 7)),
     [person, setPerson] = useState("");
@@ -395,6 +412,7 @@ function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () =
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {themeSelect}
           <div className="user-card">
             <span className="avatar">{session.user.name.slice(0, 1).toUpperCase()}</span>
             <div>
@@ -1154,7 +1172,7 @@ function DashboardView({
                     <span
                       style={{
                         width: `${d.expenseCents ? (item.amountCents / d.expenseCents) * 100 : 0}%`,
-                        background: item.category?.color || "#176653",
+                        backgroundColor: item.category?.color || undefined,
                       }}
                     />
                   </div>
