@@ -104,6 +104,7 @@ export const accounts = sqliteTable(
     personId: text("person_id").references(() => householdPeople.id, {
       onDelete: "set null",
     }),
+    ownerUserId: text("owner_user_id").references(() => users.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     type: text("type", {
       enum: ["checking", "savings", "cash", "credit_card", "investment", "loan", "other"],
@@ -241,6 +242,8 @@ export const transactions = sqliteTable(
       { onDelete: "set null" },
     ),
     occurrenceDate: text("occurrence_date"),
+    expenseShareGroupId: text("expense_share_group_id"),
+    expenseShareCurrency: text("expense_share_currency"),
     isRecurring: integer("is_recurring", { mode: "boolean" }).notNull().default(false),
     recurringTransactionId: text("recurring_transaction_id").references(
       () => recurringTransactions.id,
@@ -253,6 +256,10 @@ export const transactions = sqliteTable(
     deletedAt: text("deleted_at"),
   },
   (table) => ({
+    expenseShareGroupIdx: index("transactions_expense_share_group_idx").on(
+      table.householdId,
+      table.expenseShareGroupId,
+    ),
     recurringOccurrenceIdx: uniqueIndex("transactions_recurring_occurrence_idx").on(
       table.recurringTransactionId,
       table.occurrenceDate,

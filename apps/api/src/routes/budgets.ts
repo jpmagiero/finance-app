@@ -1,7 +1,12 @@
 import { budgetInputSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { dateStringProperty, idParamSchema, nullableStringProperty } from "../lib/docs";
+import {
+  dateStringProperty,
+  idParamSchema,
+  noContentResponseSchema,
+  nullableStringProperty,
+} from "../lib/docs";
 import {
   archiveBudget,
   budgetSummary,
@@ -113,7 +118,14 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
   );
   app.get(
     "/:id",
-    { schema: { tags: ["Budgets"], params: idParamSchema, response: { 200: responseSchema } } },
+    {
+      schema: {
+        tags: ["Budgets"],
+        summary: "Mostra um orçamento e seus limites",
+        params: idParamSchema,
+        response: { 200: responseSchema },
+      },
+    },
     async (request) => getBudget((request.params as { id: string }).id),
   );
   app.get(
@@ -130,7 +142,14 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
   );
   app.post(
     "/",
-    { schema: { tags: ["Budgets"], body: bodySchema, response: { 201: responseSchema } } },
+    {
+      schema: {
+        tags: ["Budgets"],
+        summary: "Cria um orçamento por categoria",
+        body: bodySchema,
+        response: { 201: responseSchema },
+      },
+    },
     async (request, reply) =>
       reply.code(201).send(createBudget(budgetInputSchema.parse(request.body))),
   );
@@ -139,6 +158,7 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
     {
       schema: {
         tags: ["Budgets"],
+        summary: "Atualiza um orçamento e seus limites",
         params: idParamSchema,
         body: bodySchema,
         response: { 200: responseSchema },
@@ -154,7 +174,7 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Budgets"],
         params: idParamSchema,
         summary: "Arquiva sem alterar lancamentos",
-        response: { 204: { type: "null" } },
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {
@@ -164,7 +184,14 @@ export const budgetRoutes: FastifyPluginAsync = async (app) => {
   );
   app.post(
     "/:id/restore",
-    { schema: { tags: ["Budgets"], params: idParamSchema, response: { 200: responseSchema } } },
+    {
+      schema: {
+        tags: ["Budgets"],
+        summary: "Restaura um orçamento arquivado",
+        params: idParamSchema,
+        response: { 200: responseSchema },
+      },
+    },
     async (request) => restoreBudget((request.params as { id: string }).id),
   );
 };

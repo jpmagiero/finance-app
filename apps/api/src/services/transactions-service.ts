@@ -15,6 +15,7 @@ import { badRequest, notFound } from "../lib/http";
 import { createId } from "../lib/ids";
 import { moneyAsBigInt, safeMoneyCents } from "../lib/money";
 import { now } from "../lib/normalize";
+import { accountReferences, requireUsableAccount } from "./accounts-service";
 import { ensureHouseholdExists } from "./common-service";
 
 type ListTransactionsInput = {
@@ -265,8 +266,49 @@ function transactionConditions(input: ListTransactionsInput) {
   return and(...conditions);
 }
 
-export function listTransactions(input: ListTransactionsInput) {
-  return db
+type TransactionAccountFields = Pick<
+  typeof transactions.$inferSelect,
+  "householdId" | "accountId" | "transferAccountId" | "expenseShareCurrency"
+>;
+
+function presentTransaction<T extends TransactionAccountFields>(
+  transaction: T,
+  references: ReturnType<typeof accountReferences>,
+) {
+  const origin = transaction.accountId ? references.get(transaction.accountId) : undefined;
+  const destination = transaction.transferAccountId
+    ? references.get(transaction.transferAccountId)
+    : undefined;
+  return {
+    ...transaction,
+    accountId: origin?.visible ? transaction.accountId : null,
+    transferAccountId: destination?.visible ? transaction.transferAccountId : null,
+    currency: transaction.expenseShareCurrency ?? origin?.currency ?? destination?.currency ?? null,
+    canManage:
+      (!transaction.accountId || origin?.visible === true) &&
+      (!transaction.transferAccountId || destination?.visible === true),
+  };
+}
+
+export function transactionsForViewer<T extends TransactionAccountFields>(
+  rows: T[],
+  householdId: string,
+  userId: string,
+) {
+  const references = accountReferences(householdId, userId);
+  return rows.map((transaction) => presentTransaction(transaction, references));
+}
+
+export function transactionForViewer<T extends TransactionAccountFields>(
+  transaction: T,
+  userId: string,
+) {
+  return presentTransaction(transaction, accountReferences(transaction.householdId, userId));
+}
+
+export function listTransactions(input: ListTransactionsInput, userId: string) {
+  if (input.accountId) requireUsableAccount(input.accountId, input.householdId, userId);
+  const rows = db
     .select()
     .from(transactions)
     .where(transactionConditions(input))
@@ -278,10 +320,11 @@ export function listTransactions(input: ListTransactionsInput) {
     .limit(input.limit)
     .offset(((input.page ?? 1) - 1) * input.limit)
     .all();
+  return transactionsForViewer(rows, input.householdId, userId);
 }
 
-export function listTransactionPage(input: ListTransactionsInput) {
-  const items = listTransactions(input);
+export function listTransactionPage(input: ListTransactionsInput, userId: string) {
+  const items = listTransactions(input, userId);
   const total =
     db
       .select({ total: sql<number>`count(*)` })
@@ -316,141 +359,186 @@ export function getTransaction(id: string) {
   };
 }
 
-export function validateNewTransaction(input: CreateTransactionInput) {
+function assertTransactionAccounts(
+  record: { householdId: string; accountId?: string | null; transferAccountId?: string | null },
+  userId?: string,
+) {
+  if (!userId) return;
+  for (const id of [record.accountId, record.transferAccountId])
+    if (id) requireUsableAccount(id, record.householdId, userId);
+}
+
+export function validateNewTransaction(input: CreateTransactionInput, userId?: string) {
   const normalized = normalizeTransactionInput(createTransactionSchema.parse(input));
+  assertTransactionAccounts(normalized, userId);
   ensureTransactionReferences(normalized);
   return normalized;
 }
 export function createTransaction(
   input: CreateTransactionInput,
   createdByUserId?: string,
-  recurrence?: { recurringTransactionId: string; occurrenceDate: string },
+  reference?: {
+    recurringTransactionId?: string;
+    occurrenceDate?: string;
+    expenseShareGroupId?: string;
+    expenseShareCurrency?: string;
+  },
 ) {
-  const normalizedInput = normalizeTransactionInput(createTransactionSchema.parse(input));
-  ensureTransactionReferences(normalizedInput);
-
-  const transactionId = createId();
-  const timestamp = now();
-
-  db.transaction(() => {
-    db.insert(transactions)
-      .values({
-        id: transactionId,
-        createdByUserId: createdByUserId ?? null,
-        recurringTransactionId: recurrence?.recurringTransactionId ?? null,
-        occurrenceDate: recurrence?.occurrenceDate ?? null,
-        isRecurring: !!recurrence,
-        householdId: normalizedInput.householdId,
-        personId: normalizedInput.personId,
-        accountId: normalizedInput.accountId,
-        payeeId: normalizedInput.payeeId,
-        type: normalizedInput.type,
-        status: normalizedInput.status,
-        amountCents: normalizedInput.amountCents,
-        description: normalizedInput.description,
-        notes: normalizedInput.notes,
-        transactionDate: normalizedInput.transactionDate,
-        competenceDate: normalizedInput.competenceDate,
-        transferAccountId: normalizedInput.transferAccountId,
-      })
-      .run();
-
-    applyTransactionBalances([{ transaction: normalizedInput, direction: 1 }], timestamp);
-
-    for (const split of normalizedInput.splits) {
-      db.insert(transactionSplits)
+  return db.transaction(
+    () => {
+      const normalizedInput = validateNewTransaction(input, createdByUserId);
+      const transactionId = createId();
+      const timestamp = now();
+      db.insert(transactions)
         .values({
-          id: createId(),
-          transactionId,
-          categoryId: split.categoryId ?? null,
-          amountCents: split.amountCents,
-          description: split.description ?? null,
+          id: transactionId,
+          createdByUserId: createdByUserId ?? null,
+          recurringTransactionId: reference?.recurringTransactionId ?? null,
+          occurrenceDate: reference?.occurrenceDate ?? null,
+          expenseShareGroupId: reference?.expenseShareGroupId ?? null,
+          expenseShareCurrency: reference?.expenseShareCurrency ?? null,
+          isRecurring: !!reference?.recurringTransactionId,
+          householdId: normalizedInput.householdId,
+          personId: normalizedInput.personId,
+          accountId: normalizedInput.accountId,
+          payeeId: normalizedInput.payeeId,
+          type: normalizedInput.type,
+          status: normalizedInput.status,
+          amountCents: normalizedInput.amountCents,
+          description: normalizedInput.description,
+          notes: normalizedInput.notes,
+          transactionDate: normalizedInput.transactionDate,
+          competenceDate: normalizedInput.competenceDate,
+          transferAccountId: normalizedInput.transferAccountId,
         })
         .run();
-    }
 
-    for (const tagId of normalizedInput.tagIds) {
-      db.insert(transactionTags).values({ transactionId, tagId }).run();
-    }
-  });
+      applyTransactionBalances([{ transaction: normalizedInput, direction: 1 }], timestamp);
 
-  return getTransaction(transactionId);
+      for (const split of normalizedInput.splits) {
+        db.insert(transactionSplits)
+          .values({
+            id: createId(),
+            transactionId,
+            categoryId: split.categoryId ?? null,
+            amountCents: split.amountCents,
+            description: split.description ?? null,
+          })
+          .run();
+      }
+
+      for (const tagId of normalizedInput.tagIds) {
+        db.insert(transactionTags).values({ transactionId, tagId }).run();
+      }
+      return getTransaction(transactionId);
+    },
+    { behavior: "immediate" },
+  );
 }
 
-export function updateTransaction(id: string, input: CreateTransactionInput) {
-  const existingTransaction = getTransaction(id);
-  const normalizedInput = normalizeTransactionInput(createTransactionSchema.parse(input));
-  if (normalizedInput.householdId !== existingTransaction.householdId) {
-    badRequest("A casa da transacao nao pode ser alterada.");
-  }
-  ensureTransactionReferences(normalizedInput, existingTransaction);
+export function updateTransaction(id: string, input: CreateTransactionInput, userId?: string) {
+  return db.transaction(
+    () => {
+      const existingTransaction = getTransaction(id);
+      if (existingTransaction.expenseShareGroupId) badRequest("Use as acoes da parte do rateio.");
+      assertTransactionAccounts(existingTransaction, userId);
+      const normalizedInput = normalizeTransactionInput(createTransactionSchema.parse(input));
+      if (normalizedInput.householdId !== existingTransaction.householdId) {
+        badRequest("A casa da transacao nao pode ser alterada.");
+      }
+      assertTransactionAccounts(normalizedInput, userId);
+      ensureTransactionReferences(normalizedInput, existingTransaction);
+      const timestamp = now();
+      applyTransactionBalances(
+        [
+          { transaction: existingTransaction, direction: -1 },
+          { transaction: normalizedInput, direction: 1 },
+        ],
+        timestamp,
+      );
 
-  const timestamp = now();
-
-  db.transaction(() => {
-    applyTransactionBalances(
-      [
-        { transaction: existingTransaction, direction: -1 },
-        { transaction: normalizedInput, direction: 1 },
-      ],
-      timestamp,
-    );
-
-    db.update(transactions)
-      .set({
-        householdId: normalizedInput.householdId,
-        personId: normalizedInput.personId,
-        accountId: normalizedInput.accountId,
-        payeeId: normalizedInput.payeeId,
-        type: normalizedInput.type,
-        status: normalizedInput.status,
-        amountCents: normalizedInput.amountCents,
-        description: normalizedInput.description,
-        notes: normalizedInput.notes,
-        transactionDate: normalizedInput.transactionDate,
-        competenceDate: normalizedInput.competenceDate,
-        transferAccountId: normalizedInput.transferAccountId,
-        updatedAt: timestamp,
-      })
-      .where(eq(transactions.id, id))
-      .run();
-
-    db.delete(transactionSplits).where(eq(transactionSplits.transactionId, id)).run();
-    db.delete(transactionTags).where(eq(transactionTags.transactionId, id)).run();
-
-    for (const split of normalizedInput.splits) {
-      db.insert(transactionSplits)
-        .values({
-          id: createId(),
-          transactionId: id,
-          categoryId: split.categoryId ?? null,
-          amountCents: split.amountCents,
-          description: split.description ?? null,
+      db.update(transactions)
+        .set({
+          householdId: normalizedInput.householdId,
+          personId: normalizedInput.personId,
+          accountId: normalizedInput.accountId,
+          payeeId: normalizedInput.payeeId,
+          type: normalizedInput.type,
+          status: normalizedInput.status,
+          amountCents: normalizedInput.amountCents,
+          description: normalizedInput.description,
+          notes: normalizedInput.notes,
+          transactionDate: normalizedInput.transactionDate,
+          competenceDate: normalizedInput.competenceDate,
+          transferAccountId: normalizedInput.transferAccountId,
+          updatedAt: timestamp,
         })
+        .where(eq(transactions.id, id))
         .run();
-    }
 
-    for (const tagId of normalizedInput.tagIds) {
-      db.insert(transactionTags).values({ transactionId: id, tagId }).run();
-    }
-  });
+      db.delete(transactionSplits).where(eq(transactionSplits.transactionId, id)).run();
+      db.delete(transactionTags).where(eq(transactionTags.transactionId, id)).run();
 
-  return getTransaction(id);
+      for (const split of normalizedInput.splits) {
+        db.insert(transactionSplits)
+          .values({
+            id: createId(),
+            transactionId: id,
+            categoryId: split.categoryId ?? null,
+            amountCents: split.amountCents,
+            description: split.description ?? null,
+          })
+          .run();
+      }
+
+      for (const tagId of normalizedInput.tagIds) {
+        db.insert(transactionTags).values({ transactionId: id, tagId }).run();
+      }
+      return getTransaction(id);
+    },
+    { behavior: "immediate" },
+  );
 }
 
-export function deleteTransaction(id: string) {
-  const transaction = getTransaction(id);
+// Called inside the share service transaction after authorization and status checks.
+export function setExpenseShareAccount(
+  share: ReturnType<typeof getTransaction>,
+  accountId: string | null,
+) {
   const timestamp = now();
+  const status = accountId ? "confirmed" : "pending";
+  const next = { ...share, status, accountId };
+  applyTransactionBalances(
+    [
+      { transaction: share, direction: -1 },
+      { transaction: next, direction: 1 },
+    ],
+    timestamp,
+  );
+  db.update(transactions)
+    .set({ accountId, status, updatedAt: timestamp })
+    .where(eq(transactions.id, share.id))
+    .run();
+  return getTransaction(share.id);
+}
 
-  db.transaction(() => {
-    db.update(transactions)
-      .set({
-        deletedAt: timestamp,
-        updatedAt: timestamp,
-      })
-      .where(eq(transactions.id, id))
-      .run();
+export function deleteTransaction(id: string, userId?: string) {
+  db.transaction(
+    () => {
+      const transaction = getTransaction(id);
+      if (transaction.expenseShareGroupId) badRequest("Use as acoes do rateio.");
+      assertTransactionAccounts(transaction, userId);
+      const timestamp = now();
+      db.update(transactions)
+        .set({
+          deletedAt: timestamp,
+          updatedAt: timestamp,
+        })
+        .where(eq(transactions.id, id))
+        .run();
 
-    applyTransactionBalances([{ transaction, direction: -1 }], timestamp);
-  });
+      applyTransactionBalances([{ transaction, direction: -1 }], timestamp);
+    },
+    { behavior: "immediate" },
+  );
 }

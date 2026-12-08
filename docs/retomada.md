@@ -128,6 +128,7 @@ As migrations atuais são:
 - 0001: sessões e índices de acesso.
 - 0002: splits/tags de recorrências, notes e chave de ocorrência.
 - 0003: moeda e arquivamento de orçamentos.
+- 0004: contas pessoais com titular e partes de despesas rateadas.
 
 Aplicar as migrations versionadas com db:migrate. Não executar db:generate para
 preparar um clone; só gerar migration ao alterar intencionalmente o schema.
@@ -162,10 +163,9 @@ Frontend: http://localhost:5173. API: http://localhost:3333/health/.
 Swagger: http://localhost:3333/docs. O navegador usa /api via proxy Vite;
 não configurar localhost de outro computador dentro do bundle do frontend.
 
-Toda a casa consolida todas as pessoas e lançamentos sem pessoa.
-Casa / sem pessoa filtra somente lançamentos sem atribuição financeira.
-Por isso, gastos atribuídos a John/Admin aparecem em Toda a casa e nos respectivos
-filtros individuais, mas não em Casa / sem pessoa.
+Toda a casa consolida os lançamentos de todas as pessoas e os da casa.
+Gastos atribuídos a uma pessoa aparecem também no filtro individual.
+A opção Casa no lançamento atribui o valor ao grupo, no consolidado.
 
 A seleção da casa vem da sessão/membership. O login que registrou e a pessoa
 financeira do lançamento são conceitos separados. Veja [acesso](acesso-e-interface.md).

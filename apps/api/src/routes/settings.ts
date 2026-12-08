@@ -1,7 +1,8 @@
 import { updateSettingsSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { genericObjectResponseSchema, householdIdParamSchema } from "../lib/docs";
+import { settingsRef } from "../lib/catalog-docs";
+import { householdIdParamSchema } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
 import { getSettings, upsertSettings } from "../services/settings-service";
 
@@ -28,7 +29,7 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Settings"],
         summary: "Retorna configuracoes de uma casa",
         params: householdIdParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: settingsRef },
       },
     },
     async (request, reply) => {
@@ -50,7 +51,7 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza configuracoes de uma casa",
         params: householdIdParamSchema,
         body: settingsBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: settingsRef },
       },
     },
     async (request, reply) => {

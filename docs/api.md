@@ -26,24 +26,34 @@ LAN/VPN estao em [acesso e interface](acesso-e-interface.md).
 Login tem limite de 10 tentativas/IP/minuto; troca de senha 5. Nao ha signup
 publico, convites, reset por e-mail ou selecao de outra casa na interface.
 
-## Swagger e validacao
+## Swagger e validação
 
-- UI interativa: <http://localhost:3333/docs>
-- OpenAPI gerado: <http://localhost:3333/docs/json>
-- Registro: `apps/api/src/plugins/swagger.ts`, antes das rotas no `app.ts`.
-- `buildApp()` e async; `index.ts` aguarda sua criacao e inicia o servidor.
-- Tags agrupam Health, Households, People, Categories, Accounts, Payees, Tags,
-  Settings, Transactions, Dashboard e Auth.
+- [Swagger UI](http://localhost:3333/docs/) para explorar as operações e testar a API.
+- [OpenAPI JSON](http://localhost:3333/docs/json) e [OpenAPI YAML](http://localhost:3333/docs/yaml) para importar o contrato.
+- A interface organiza as rotas por área e permite filtrar pelo nome do grupo.
+  Lançamentos, rateios, recorrências e orçamentos têm grupos próprios.
 
-JSON Schemas nas rotas sao usados pelo Fastify/Ajv e pelo Swagger. Schemas Zod
-do shared tambem validam payloads. Nao ha geracao automatica entre os dois;
-manter ambos alinhados. As respostas Swagger ainda usam objetos/arrays genericos
-em diversos endpoints e nao descrevem todos os campos ou erros.
+### Testar uma operação autenticada
 
-Na integracao inicial, `example` nos schemas de validacao causou erro de keyword
-desconhecida no Ajv estrito e foi removido. Validar o boot do servidor alem do
-typecheck ao alterar schemas. O servidor anunciado pelo Swagger esta fixo em
-localhost:3333, mesmo se HOST/PORT forem alterados.
+1. Use **Try it out** em `POST /auth/login`, no grupo **Auth**. Se já houver uma
+   sessão no mesmo host, consulte diretamente `GET /auth/me`.
+2. O navegador envia o cookie HttpOnly. Use `householdId` da sessão nas
+   operações que solicitam o identificador da casa.
+3. Para escritas, copie `csrfToken` da resposta do login ou de `GET /auth/me`.
+   Clique em **Authorize** e preencha **csrfToken**. O Swagger enviará o
+   cabeçalho `x-csrf-token`.
+
+### Manter o contrato
+
+O plugin `apps/api/src/plugins/swagger.ts` gera o OpenAPI a partir das rotas
+Fastify. As rotas mantêm os JSON Schemas HTTP e usam Zod para validar os
+payloads e suas regras adicionais. Atualize ambos ao mudar entradas da API.
+Use os modelos compartilhados de `apps/api/src/lib/catalog-docs.ts` nas
+respostas de cadastros e valide também o boot ao alterar schemas.
+
+`OPENAPI_SERVER_URL` define a URL usada em **Try it out**. O padrão `/` aponta
+para a origem da página. A configuração com Caddy usa `/api` para encaminhar
+as chamadas pelo proxy.
 
 ## Endpoints existentes
 
@@ -51,6 +61,7 @@ localhost:3333, mesmo se HOST/PORT forem alterados.
 | --- | --- | --- |
 | GET | `/` | Nome e status da API |
 | GET | `/health/` | Status e uptime do processo |
+| GET | `/health/ready` | Consulta a tabela de sessões; 200 quando pronta, 503 quando indisponível |
 | GET | `/households/current` | Casa autorizada da sessao, settings, people e members |
 | GET | `/people/` | Lista por householdId; includeInactive=true inclui inativos |
 | POST | `/people/` | Cria pessoa financeira |
@@ -62,9 +73,9 @@ localhost:3333, mesmo se HOST/PORT forem alterados.
 | GET | `/categories/:id` | Busca categoria |
 | PUT | `/categories/:id` | Atualiza parcialmente categoria |
 | DELETE | `/categories/:id` | Arquiva categoria; 204 |
-| GET | `/accounts/` | Lista por householdId; filtro includeArchived |
+| GET | `/accounts/` | Lista contas do titular e contas compartilhadas por householdId; filtro includeArchived |
 | POST | `/accounts/` | Cria conta |
-| GET | `/accounts/:id` | Busca conta |
+| GET | `/accounts/:id` | Busca conta acessível ao login; conta inacessível retorna 404 |
 | PUT | `/accounts/:id` | Atualiza parcialmente conta |
 | DELETE | `/accounts/:id` | Arquiva conta; 204 |
 | POST | `/accounts/:id/recalculate-balance` | Reconstroi saldo com transacoes confirmadas |
@@ -82,15 +93,18 @@ localhost:3333, mesmo se HOST/PORT forem alterados.
 | PUT | `/settings/:householdId` | Atualiza parcialmente ou cria settings da casa existente |
 | GET | `/transactions/` | Lista com filtros; sem splits/tags expandidos |
 | POST | `/transactions/` | Cria transacao com splits e tags; 201 |
+| POST | `/transactions/expense-shares` | Cria partes de despesa pendentes por pessoa; 201 |
+| POST | `/transactions/:id/share-confirmation` | Confirma a própria parte com accountId; 200 |
+| DELETE | `/transactions/:id/share-confirmation` | Reverte o débito da própria parte e retorna a pendente; 200 |
+| DELETE | `/transactions/:id/share-group` | Autor cancela todas as partes se estiverem pendentes; 204 |
 | GET | `/transactions/:id` | Busca transacao com splits e tagIds |
 | PUT | `/transactions/:id` | Substitui dados editaveis, splits e tags; ajusta saldo |
 | DELETE | `/transactions/:id` | Soft delete e reversao de saldo; 204 |
 | GET | `/dashboard/monthly` | Resumo por householdId e month |
 
-POSTs de cadastro retornam 201; demais leituras/atualizacoes retornam 200.
-Ha endpoints de logins listados acima e POST /people/:id/restore,
-/accounts/:id/restore e /categories/:id/restore (204). Nao ha CRUD completo
-de users/membership, criar/editar casa, recorrencias ou budgets.
+Criações retornam 201, e leituras e atualizações retornam 200. As rotas de
+restauração de pessoas, contas e categorias retornam 204. Consulte também os
+contratos de [recorrências](recorrencias.md) e [orçamentos](orcamentos.md).
 
 A casa atual vem da sessao e membership, nunca de limit(1) global. Listas,
 operacoes por ID, settings, restore e recalculo verificam a casa autorizada.
@@ -126,7 +140,21 @@ Retorna `month`, `incomeCents`, `expenseCents`, `balanceCents`,
 influencia status e monthlyPeriodStartDay define os limites do periodo.
 Aceita personId (incluindo unassigned) e retorna from/to, flow e totais
 confirmados/pendentes separados. Categorias incluem apenas despesas, com
-category=null para sem categoria. hasMixedCurrencies sinaliza falta de cambio.
+category=null para sem categoria. `byPerson` inclui personId, incomeCents e
+expenseCents para pessoas com movimentos no período. personId é null para
+lançamentos sem atribuição. hasMixedCurrencies sinaliza movimentos relevantes
+em moeda diferente da moeda da casa.
+
+Respostas de contas incluem `canUse` e `canManage` para o login atual. Contas
+pessoais pertencem ao login que as cadastrou. Listar, consultar, filtrar extratos
+ou movimentar uma conta pessoal exige o titular. Contas pessoais inacessíveis
+recebem a mesma resposta 404 de um cadastro ausente.
+
+Lançamentos e recorrências da casa incluem `currency` e `canManage`. IDs de
+contas pessoais ficam nulos para os demais logins. A moeda do movimento permanece
+disponível para exibir o valor corretamente. O corpo de criação de rateio inclui
+householdId, description, transactionDate, amountCents, categoryId/payeeId
+opcionais e shares com personId e amountCents por pessoa.
 
 ## Campos de criacao e edicao
 

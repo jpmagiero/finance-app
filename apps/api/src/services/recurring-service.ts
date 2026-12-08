@@ -6,6 +6,7 @@ import { badRequest, notFound } from "../lib/http";
 import { createId } from "../lib/ids";
 import { now } from "../lib/normalize";
 import { occurrenceDates } from "../lib/recurrence-dates";
+import { accountReferences, requireUsableAccount } from "./accounts-service";
 import { createTransaction, validateNewTransaction } from "./transactions-service";
 
 export function getRecurring(id: string) {
@@ -31,22 +32,43 @@ export function getRecurring(id: string) {
     tagIds,
   };
 }
-export function listRecurring(householdId: string) {
+function presentRecurring(
+  rule: ReturnType<typeof getRecurring>,
+  references: ReturnType<typeof accountReferences>,
+) {
+  const account = rule.accountId ? references.get(rule.accountId) : undefined;
+  return {
+    ...rule,
+    accountId: account?.visible ? rule.accountId : null,
+    currency: account?.currency ?? null,
+    canManage: !rule.accountId || account?.visible === true,
+  };
+}
+
+export function recurringForViewer(rule: ReturnType<typeof getRecurring>, userId: string) {
+  return presentRecurring(rule, accountReferences(rule.householdId, userId));
+}
+
+export function listRecurring(householdId: string, userId: string) {
+  const references = accountReferences(householdId, userId);
   return db
     .select({ id: recurringTransactions.id })
     .from(recurringTransactions)
     .where(eq(recurringTransactions.householdId, householdId))
     .orderBy(desc(recurringTransactions.createdAt), recurringTransactions.id)
     .all()
-    .map((row) => getRecurring(row.id));
+    .map((row) => presentRecurring(getRecurring(row.id), references));
 }
-function persist(input: RecurringInput, id: string, existing: boolean) {
+function persist(input: RecurringInput, id: string, existing: boolean, userId: string) {
   const value = recurringInputSchema.parse(input);
-  const transaction = validateNewTransaction({
-    ...value,
-    transactionDate: value.startsAt,
-    status: "pending",
-  });
+  const transaction = validateNewTransaction(
+    {
+      ...value,
+      transactionDate: value.startsAt,
+      status: "pending",
+    },
+    userId,
+  );
   const record = {
     householdId: value.householdId,
     personId: transaction.personId,
@@ -89,30 +111,38 @@ function persist(input: RecurringInput, id: string, existing: boolean) {
   for (const tagId of transaction.tagIds)
     db.insert(recurringTags).values({ recurringTransactionId: id, tagId }).run();
 }
-export function createRecurring(input: RecurringInput) {
+export function createRecurring(input: RecurringInput, userId: string) {
   const id = createId();
-  db.transaction(() => persist(input, id, false), { behavior: "immediate" });
+  db.transaction(() => persist(input, id, false, userId), { behavior: "immediate" });
   return getRecurring(id);
 }
-export function updateRecurring(id: string, input: RecurringInput) {
+export function updateRecurring(id: string, input: RecurringInput, userId: string) {
   db.transaction(
     () => {
       const existing = getRecurring(id);
       if (existing.householdId !== input.householdId)
         badRequest("A casa da recorrencia nao pode ser alterada.");
-      persist(input, id, true);
+      if (existing.accountId)
+        requireUsableAccount(existing.accountId, existing.householdId, userId);
+      persist(input, id, true, userId);
     },
     { behavior: "immediate" },
   );
   return getRecurring(id);
 }
-export function setRecurringActive(id: string, isActive: boolean) {
-  getRecurring(id);
-  db.update(recurringTransactions)
-    .set({ isActive, updatedAt: now() })
-    .where(eq(recurringTransactions.id, id))
-    .run();
-  return getRecurring(id);
+export function setRecurringActive(id: string, isActive: boolean, userId: string) {
+  return db.transaction(
+    () => {
+      const rule = getRecurring(id);
+      if (rule.accountId) requireUsableAccount(rule.accountId, rule.householdId, userId);
+      db.update(recurringTransactions)
+        .set({ isActive, updatedAt: now() })
+        .where(eq(recurringTransactions.id, id))
+        .run();
+      return getRecurring(id);
+    },
+    { behavior: "immediate" },
+  );
 }
 export function previewRecurring(id: string, input: { from: string; to: string }) {
   const range = recurrenceRangeSchema.parse(input),
@@ -144,6 +174,7 @@ export function generateRecurring(id: string, range: { from: string; to: string 
   return db.transaction(
     () => {
       const rule = getRecurring(id);
+      if (rule.accountId) requireUsableAccount(rule.accountId, rule.householdId, userId);
       if (!rule.isActive) badRequest("Recorrencia pausada. Retome antes de gerar.");
       const dates = previewRecurring(id, range);
       const createdIds: string[] = [];

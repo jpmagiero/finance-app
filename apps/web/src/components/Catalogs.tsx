@@ -73,9 +73,13 @@ export function CatalogsView({
       <div className="panel-header">
         <div>
           <h2>{labels[resource]}</h2>
-          <p className="muted">Organize os cadastros da sua casa.</p>
+          <p className="muted">
+            {resource === "accounts"
+              ? "Suas contas pessoais e as compartilhadas com a casa."
+              : "Organize os cadastros da sua casa."}
+          </p>
         </div>
-        {canManage && (
+        {(canManage || resource === "accounts") && (
           <button type="button" className="primary-button" onClick={() => setEditing("new")}>
             <Plus size={17} />
             Adicionar
@@ -114,7 +118,7 @@ export function CatalogsView({
                     <strong>{item.name}</strong>
                     <p className="muted">
                       {resource === "accounts"
-                        ? `${accountLabels[item.type as Account["type"]]} · ${money(item.currentBalanceCents ?? 0, item.currency)}`
+                        ? `${accountLabels[item.type as Account["type"]]} · ${item.isShared ? "Compartilhada" : "Pessoal"} · ${money(item.currentBalanceCents ?? 0, item.currency)}`
                         : resource === "categories"
                           ? typeLabels[item.type as Category["type"]]
                           : resource === "people"
@@ -126,7 +130,7 @@ export function CatalogsView({
                   </div>
                   {inactive && <span className="badge">Arquivado</span>}
                 </div>
-                {canManage && (
+                {(resource === "accounts" ? item.canManage : canManage) && (
                   <div className="row-actions">
                     <button
                       type="button"
@@ -177,6 +181,7 @@ export function CatalogsView({
           item={editing === "new" ? undefined : editing}
           data={data}
           householdId={householdId}
+          canManage={canManage}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -232,6 +237,7 @@ function CatalogForm({
   item,
   data,
   householdId,
+  canManage,
   onClose,
   onSaved,
 }: {
@@ -239,6 +245,7 @@ function CatalogForm({
   item?: Item;
   data: Catalogs;
   householdId: string;
+  canManage: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -247,6 +254,7 @@ function CatalogForm({
   const [type, setType] = useState(
     item?.type ?? (resource === "accounts" ? "checking" : "expense"),
   );
+  const [isShared, setIsShared] = useState(item?.isShared ?? false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -258,11 +266,11 @@ function CatalogForm({
       if (resource === "accounts")
         Object.assign(input, {
           type,
-          personId: form.get("personId") || null,
+          ...(isShared ? { personId: form.get("personId") || null } : {}),
           institution: form.get("institution") || null,
           currency: form.get("currency"),
           initialBalanceCents: cents(String(form.get("initialBalance")), true),
-          isShared: form.get("isShared") === "on",
+          isShared,
         });
       if (resource === "categories")
         Object.assign(input, {
@@ -334,26 +342,34 @@ function CatalogForm({
                 diretamente.
               </p>
               <label>
-                Pessoa
-                <select aria-label="Pessoa" name="personId" defaultValue={item?.personId ?? ""}>
-                  <option value="">Casa / sem pessoa</option>
-                  {data.people
-                    .filter((p) => p.isActive || p.id === item?.personId)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
                 Instituição
                 <input name="institution" maxLength={120} defaultValue={item?.institution ?? ""} />
               </label>
-              <label className="check-label">
-                <input name="isShared" type="checkbox" defaultChecked={item?.isShared ?? false} />
-                Conta compartilhada
-              </label>
+              {canManage && (
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={isShared}
+                    onChange={(event) => setIsShared(event.target.checked)}
+                  />
+                  Conta compartilhada com a casa
+                </label>
+              )}
+              {isShared && (
+                <label>
+                  Pessoa vinculada à conta
+                  <select name="personId" defaultValue={item?.personId ?? ""}>
+                    <option value="">Casa</option>
+                    {data.people
+                      .filter((person) => person.isActive || person.id === item?.personId)
+                      .map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               {type === "credit_card" && (
                 <p className="hint">
                   O cadastro de cartão ainda não oferece faturas ou parcelamentos.

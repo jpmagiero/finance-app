@@ -15,6 +15,7 @@ export type Account = {
   currency: string;
   initialBalanceCents: number;
   currentBalanceCents: number;
+  canManage: boolean;
   isArchived: boolean;
   isShared: boolean;
 };
@@ -45,9 +46,13 @@ export type Catalogs = {
 export type Transaction = CreateTransactionInput & {
   id: string;
   createdByUserId: string | null;
+  currency: string | null;
+  canManage: boolean;
   isRecurring?: boolean;
   recurringTransactionId?: string | null;
   occurrenceDate?: string | null;
+  expenseShareGroupId?: string | null;
+  expenseShareCurrency?: string | null;
 };
 export type Dashboard = {
   month: string;
@@ -63,6 +68,7 @@ export type Dashboard = {
   pendingIncomeCents: number;
   pendingExpenseCents: number;
   hasMixedCurrencies: boolean;
+  byPerson: { personId: string | null; incomeCents: number; expenseCents: number }[];
   categories: { category: Category | null; amountCents: number }[];
   flow: { date: string; incomeCents: number; expenseCents: number }[];
 };

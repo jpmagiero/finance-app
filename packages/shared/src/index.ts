@@ -193,6 +193,39 @@ const transactionPayloadSchema = z
 
 export const createTransactionSchema = transactionPayloadSchema;
 
+export const expenseShareSchema = z
+  .object({
+    householdId: idSchema,
+    description: z.string().trim().min(1).max(180),
+    transactionDate: dateStringSchema,
+    payeeId: optionalIdSchema,
+    categoryId: optionalIdSchema,
+    amountCents: positiveMoneyCentsSchema,
+    shares: z.array(z.object({ personId: idSchema, amountCents: positiveMoneyCentsSchema })).min(2),
+  })
+  .superRefine((input, context) => {
+    if (new Set(input.shares.map((share) => share.personId)).size !== input.shares.length)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["shares"],
+        message: "Inclua cada pessoa uma única vez.",
+      });
+    if (
+      !Number.isSafeInteger(input.amountCents) ||
+      input.shares.some((share) => !Number.isSafeInteger(share.amountCents))
+    )
+      return;
+    const total = input.shares.reduce((sum, share) => sum + BigInt(share.amountCents), 0n);
+    if (total !== BigInt(input.amountCents))
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["shares"],
+        message: "A soma das partes precisa ser igual ao total da despesa.",
+      });
+  });
+
+export const confirmExpenseShareSchema = z.object({ accountId: idSchema });
+export type ExpenseShareInput = z.infer<typeof expenseShareSchema>;
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
 export type CreatePersonInput = z.infer<typeof createPersonSchema>;
 export type UpdatePersonInput = z.infer<typeof updatePersonSchema>;

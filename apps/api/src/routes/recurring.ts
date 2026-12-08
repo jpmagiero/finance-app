@@ -7,6 +7,7 @@ import {
   getRecurring,
   listRecurring,
   previewRecurring,
+  recurringForViewer,
   setRecurringActive,
   updateRecurring,
 } from "../services/recurring-service";
@@ -37,8 +38,11 @@ const responseSchema = {
   type: "object",
   properties: {
     ...properties,
+    type: { type: "string", enum: ["income", "expense", "transfer", "adjustment"] },
     id: { type: "string" },
     description: nullableStringProperty,
+    currency: nullableStringProperty,
+    canManage: { type: "boolean" },
     createdAt: { type: "string" },
     updatedAt: { type: "string" },
   },
@@ -69,40 +73,67 @@ export const recurringRoutes: FastifyPluginAsync = async (app) => {
         response: { 200: { type: "array", items: responseSchema } },
       },
     },
-    async (request) => listRecurring(request.identity.householdId),
+    async (request) => listRecurring(request.identity.householdId, request.identity.userId),
   );
   app.get(
     "/:id",
-    { schema: { tags: ["Recurring"], params: idParamSchema, response: { 200: responseSchema } } },
-    async (request) => getRecurring((request.params as { id: string }).id),
+    {
+      schema: {
+        tags: ["Recurring"],
+        summary: "Mostra uma regra de recorrência",
+        params: idParamSchema,
+        response: { 200: responseSchema },
+      },
+    },
+    async (request) =>
+      recurringForViewer(
+        getRecurring((request.params as { id: string }).id),
+        request.identity.userId,
+      ),
   );
   app.post(
     "/",
-    { schema: { tags: ["Recurring"], body: bodySchema, response: { 201: responseSchema } } },
-    async (request, reply) =>
-      reply.code(201).send(createRecurring(recurringInputSchema.parse(request.body))),
+    {
+      schema: {
+        tags: ["Recurring"],
+        summary: "Cria uma regra de recorrência",
+        body: bodySchema,
+        response: { 201: responseSchema },
+      },
+    },
+    async (request, reply) => {
+      const { userId } = request.identity;
+      const rule = createRecurring(recurringInputSchema.parse(request.body), userId);
+      return reply.code(201).send(recurringForViewer(rule, userId));
+    },
   );
   app.put(
     "/:id",
     {
       schema: {
         tags: ["Recurring"],
+        summary: "Atualiza a regra para ocorrências futuras",
         params: idParamSchema,
         body: bodySchema,
         response: { 200: responseSchema },
       },
     },
-    async (request) =>
-      updateRecurring(
+    async (request) => {
+      const { userId } = request.identity;
+      const rule = updateRecurring(
         (request.params as { id: string }).id,
         recurringInputSchema.parse(request.body),
-      ),
+        userId,
+      );
+      return recurringForViewer(rule, userId);
+    },
   );
   app.patch(
     "/:id/active",
     {
       schema: {
         tags: ["Recurring"],
+        summary: "Pausa ou retoma uma regra",
         params: idParamSchema,
         body: {
           type: "object",
@@ -113,17 +144,22 @@ export const recurringRoutes: FastifyPluginAsync = async (app) => {
         response: { 200: responseSchema },
       },
     },
-    async (request) =>
-      setRecurringActive(
+    async (request) => {
+      const { userId } = request.identity;
+      const rule = setRecurringActive(
         (request.params as { id: string }).id,
         (request.body as { isActive: boolean }).isActive,
-      ),
+        userId,
+      );
+      return recurringForViewer(rule, userId);
+    },
   );
   app.post(
     "/:id/preview",
     {
       schema: {
         tags: ["Recurring"],
+        summary: "Consulta a prévia das ocorrências por intervalo",
         params: idParamSchema,
         body: rangeSchema,
         response: { 200: previewSchema },

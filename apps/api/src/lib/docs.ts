@@ -45,10 +45,34 @@ export const nullableIntegerProperty = {
   nullable: true,
 } as const;
 
+export const noContentResponseSchema = {
+  type: "null",
+  description: "Operação concluída sem corpo de resposta.",
+} as const;
+
+export const timestampProperties = {
+  createdAt: { type: "string" },
+  updatedAt: { type: "string" },
+} as const;
+
+export const recordProperties = {
+  id: { type: "string" },
+  householdId: { type: "string" },
+  ...timestampProperties,
+} as const;
+
+export const moneyCentsProperty = {
+  type: "integer",
+  minimum: Number.MIN_SAFE_INTEGER,
+  maximum: Number.MAX_SAFE_INTEGER,
+  description: "Valor monetário em centavos.",
+} as const;
+
 export const errorResponseSchema = {
   type: "object",
+  required: ["error", "message"],
   properties: {
-    error: { type: "string" },
+    error: { type: "string", description: "Código do erro." },
     message: { type: "string" },
     issues: { type: "array", items: { type: "object", additionalProperties: true } },
   },
@@ -58,12 +82,4 @@ export const errorResponseSchema = {
 export const genericObjectResponseSchema = {
   type: "object",
   additionalProperties: true,
-} as const;
-
-export const genericArrayResponseSchema = {
-  type: "array",
-  items: {
-    type: "object",
-    additionalProperties: true,
-  },
 } as const;

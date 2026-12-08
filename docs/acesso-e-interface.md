@@ -73,16 +73,20 @@ envia a API para /api no mesmo host. Vite encaminha ao backend por proxy.
 - Administradores podem criar logins de membro, vinculando uma pessoa financeira
   já existente ou criando uma nova. O vínculo mantém o histórico da pessoa.
 
-O resultado do período não é saldo bancário. Saldos das contas consideram apenas
-movimentos confirmados e aparecem individualmente. Se houver contas de moedas
-diferentes, a interface oculta indicadores/gráficos consolidados: não existe
-conversão cambial. A lista continua mostrando a moeda da conta de cada lançamento.
+Saldos atuais das contas consideram apenas movimentos confirmados. Na Visão geral,
+o filtro de pessoa seleciona também as contas vinculadas àquela pessoa, dentre as
+que o login pode usar. Movimentos em moeda diferente da moeda da casa deixam os
+totais do período indisponíveis. Cada lançamento continua exibindo sua moeda.
 
 ## Identidade e permissões
 
-Owner/admin administram cadastros, preferências e novos logins. Member consulta
-dados da própria casa e cria/edita/confirma/exclui lançamentos, inclusive para
-outra pessoa da mesma casa. Vínculo financeiro não concede acesso por si só.
+Owner/admin administram preferências, cadastros comuns e novos logins. Qualquer
+membro pode cadastrar e gerenciar suas próprias contas pessoais. O cadastro e
+os saldos de uma conta pessoal aparecem apenas ao titular, inclusive quando
+outro login é administrador. Uma conta compartilhada pode ser consultada e usada
+pelos membros e administrada por owner/admin. Os lançamentos e as recorrências
+da casa continuam visíveis, preservando valor e moeda. A conta pessoal vinculada
+a eles fica visível apenas ao titular.
 
 A casa vem da sessão e de membership válido, nunca da primeira casa global.
 Leituras e escritas por ID, listas, settings, restauração e recálculo conferem
@@ -217,15 +221,27 @@ execute npm run db:migrate para aplicar 0003. Nao repetir seed. O plano acompanh
 seu intervalo salvo e nao cria lancamentos nem movimenta contas.
 
 
-## Toda a casa e Casa / sem pessoa
+## Visões da casa e das pessoas
 
-O seletor Visao oferece Toda a casa (consolidado), Casa / sem pessoa (somente
-lancamentos sem pessoa atribuida) e cada pessoa individual. Sao filtros sobre a
-mesma casa autorizada. John/Admin podem ter lancamentos na casa sem que eles
-aparecam em Casa / sem pessoa; para somar os dois, escolher Toda a casa.
+O botão Novo lançamento e o seletor Visão ficam em Visão geral e Lançamentos.
+Escolha Toda a casa para ver os movimentos de todas as pessoas e os da casa.
+Escolha uma pessoa para ver os movimentos atribuídos a ela. O quadro Pessoas da
+casa mostra receitas e despesas por pessoa no período, com indicação de login
+vinculado, e reúne valores sem atribuição em Lançamentos da casa.
 
-Para registrar um compromisso compartilhado sem atribuicao individual, selecione
-Casa / sem pessoa no campo Pessoa do lancamento. Isso nao rateia o valor.
-Se o consolidado estiver vazio apesar dos lancamentos, verificar periodo,
-demais filtros/status, moeda e casa da sessao; nao assumir que a visao sem pessoa
-seja o consolidado. Ver [regras](regras-de-negocio.md).
+Para registrar um compromisso da casa, selecione Casa no campo Pessoa do
+lançamento. O valor integral aparece em Toda a casa. Se o consolidado estiver
+vazio, confira o período, os filtros, o status, a moeda e a casa da sessão.
+Veja as [regras de negócio](regras-de-negocio.md).
+
+## Ratear uma despesa
+
+Em Novo lançamento, selecione Dividir despesa entre pessoas. Informe o total,
+a data e os participantes. Use Dividir igualmente ou informe o valor de cada
+parte. A categoria e o favorecido escolhidos valem para todas as partes.
+
+Cada pessoa com login ativo encontra sua parte em Lançamentos. Em Confirmar
+minha parte, ela escolhe uma conta pessoal própria ou compartilhada na moeda do
+rateio. A parte entra no saldo da conta ao confirmar. Desfazer retorna a parte
+a pendente e reverte o débito. Quem criou pode cancelar o rateio enquanto todas
+as partes estiverem pendentes.

@@ -2,7 +2,8 @@
 
 Atualizacao 2026-10-26: 18 tabelas; migration 0001 adiciona sessions e
 0002 adiciona templates relacionais e idempotencia de recorrencias;
-0003 adiciona moeda e arquivamento aos orcamentos.
+0003 adiciona moeda e arquivamento aos orcamentos. A migration 0004 adiciona
+o titular das contas e os campos de relação e moeda das partes de rateio.
 
 Inventario do schema em `apps/api/src/db/schema.ts`, referencia `5bbbb44`.
 A migration inicial esta em `apps/api/drizzle/0000_lazy_mantis.sql`, com snapshot
@@ -56,7 +57,7 @@ sem FK composta. A migration 0001 so cria essa tabela e indices.
 
 | Tabela | Campos de negocio | Constraints e observacoes |
 | --- | --- | --- |
-| `accounts` | `householdId`, `personId?`, `name`, `type`, `institution?`, `currency=BRL`, `initialBalanceCents=0`, `currentBalanceCents=0`, `creditLimitCents?`, `statementClosingDay?`, `statementDueDay?`, `isShared=false`, `isArchived=false` | Tipos: checking, savings, cash, credit_card, investment, loan, other |
+| `accounts` | `householdId`, `personId?`, `ownerUserId?`, `name`, `type`, `institution?`, `currency=BRL`, `initialBalanceCents=0`, `currentBalanceCents=0`, `creditLimitCents?`, `statementClosingDay?`, `statementDueDay?`, `isShared=false`, `isArchived=false` | Tipos: checking, savings, cash, credit_card, investment, loan, other |
 | `categories` | `householdId`, `parentId?`, `name`, `type`, `color?`, `icon?`, `isSystem=false`, `isArchived=false` | Unique casa/tipo/nome; tipos: income, expense, transfer; parent referencia categories |
 | `payees` | `householdId`, `name`, `normalizedName` | Unique casa/nome normalizado; representa favorecido ou pagador |
 | `tags` | `householdId`, `name`, `color?` | Unique casa/nome; marcadores independentes de categoria |
@@ -88,6 +89,10 @@ mesmo movimento. `linkedTransactionId` esta no schema, mas o CRUD nao o utiliza.
 responsavel. A API o preenche com a identidade autenticada, preservando a autoria ao editar.
 Geracao recorrente preenche isRecurring, recurringTransactionId e occurrenceDate;
 o CRUD manual nao permite escolher esses campos e os preserva em edicoes.
+Um rateio usa `expenseShareGroupId` e `expenseShareCurrency` nas transações
+das partes. A migration 0004 preenche `ownerUserId` nas contas pessoais
+antigas quando a pessoa vinculada já tem login. Contas pessoais legadas sem
+titular ficam fora dos catálogos autenticados. Os registros permanecem no banco.
 
 ## Recorrencias e planejamento
 

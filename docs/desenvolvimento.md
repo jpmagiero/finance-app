@@ -80,7 +80,8 @@ for necessario criar/recuperar o primeiro login ou redefinir uma senha.
 Nao executar db:generate em cada clone: as migrations ja estao versionadas.
 Gerar migration somente depois de alterar intencionalmente o schema.
 Em banco novo: executar migrate e depois seed, em sequencia. Migrations atuais
-0000 a 0003; recorrencias usam 0002 e orcamentos usam 0003. Em banco existente,
+0000 a 0004; recorrencias usam 0002, orcamentos usam 0003 e privacidade de
+contas e rateio usam 0004. Em banco existente,
 somente migrate para atualizar a estrutura.
 
 ## Variaveis de ambiente

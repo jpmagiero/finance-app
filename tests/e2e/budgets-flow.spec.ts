@@ -42,6 +42,10 @@ test("budgets track category limits, pending amounts, individual scope and archi
     pending = false,
     person = false,
   ) {
+    await page
+      .locator(".nav-list")
+      .getByRole("button", { name: "Lançamentos", exact: true })
+      .click();
     await expect(page.getByRole("button", { name: "Novo lançamento", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Novo lançamento", exact: true }).click();
     const form = page.getByRole("dialog");
@@ -54,6 +58,10 @@ test("budgets track category limits, pending amounts, individual scope and archi
       await form.getByLabel("Pessoa", { exact: true }).selectOption({ label: "Pessoa de teste" });
     await form.getByRole("button", { name: "Salvar lançamento", exact: true }).click();
     await expect(form).toBeHidden();
+    await page
+      .locator(".nav-list")
+      .getByRole("button", { name: "Orçamentos", exact: true })
+      .click();
   }
   await entry("Mercado orçamento confirmado", "800,00", "Mercado", false, true);
   await entry("Mercado orçamento pendente", "150,00", "Mercado", true);

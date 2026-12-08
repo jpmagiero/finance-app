@@ -17,6 +17,7 @@ export function TransactionForm({
   recurringMode = false,
   extraFields,
   onSubmitInput,
+  onShare,
 }: {
   data: Catalogs;
   householdId: string;
@@ -26,6 +27,7 @@ export function TransactionForm({
   recurringMode?: boolean;
   extraFields?: ReactNode;
   onSubmitInput?: (input: CreateTransactionInput, form: FormData) => Promise<void>;
+  onShare?: () => void;
 }) {
   const [type, setType] = useState(transaction?.type ?? "expense");
   const [status, setStatus] = useState(
@@ -99,6 +101,11 @@ export function TransactionForm({
       busy={busy}
     >
       <form onSubmit={submit} className="form-stack">
+        {onShare && type === "expense" && (
+          <button type="button" className="secondary-button" disabled={busy} onClick={onShare}>
+            Dividir despesa entre pessoas
+          </button>
+        )}
         <fieldset disabled={busy}>
           <div className="form-grid">
             <label>
@@ -178,7 +185,7 @@ export function TransactionForm({
                 name="personId"
                 defaultValue={transaction?.personId ?? ""}
               >
-                <option value="">Casa / sem pessoa</option>
+                <option value="">Casa</option>
                 {data.people
                   .filter((p) => p.isActive || p.id === transaction?.personId)
                   .map((p) => (

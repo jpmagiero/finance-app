@@ -14,14 +14,16 @@ As lacunas conhecidas estao em [estado e proximos passos](estado-e-proximos-pass
 - `personId=null` representa um lancamento sem atribuicao individual, normalmente
   da casa. Nao existe um registro especial obrigatorio chamado Casa em people.
 - Pode-se lancar em nome de outra pessoa da casa sem trocar de login.
-- Uma transacao hoje tem no maximo uma pessoa. Splits dividem categorias,
-  nao pessoas; rateio financeiro entre membros foi adiado.
+- Cada transação tem até uma pessoa. Um rateio cria uma transação pendente por
+  participante e guarda um identificador comum. Splits classificam as partes
+  por categoria.
 - Visao consolidada inclui todos os lancamentos da casa, inclusive os individuais.
   Visao individual filtra a pessoa. Nao ha regra automatica de repartir gastos
   sem pessoa entre os membros.
 
-Owner/admin administram cadastros, configuracoes e novos logins. Member pode
-consultar e operar lancamentos da propria casa, inclusive de outra pessoa.
+Owner/admin administram cadastros comuns, configurações e novos logins. Membros
+podem cadastrar e gerenciar suas próprias contas pessoais. Lançamentos da casa
+podem ser atribuídos a outra pessoa, e o uso de uma conta pessoal cabe ao titular.
 A casa vem da sessao e a membership e revalidada a cada requisicao.
 Vinculos de pessoa/login exigem membership e sao unicos por usuario/casa na
 aplicacao; userId=null remove o vinculo. Acesso nao e concedido por esse vinculo.
@@ -31,14 +33,12 @@ aplicacao; userId=null remove o vinculo. Acesso nao e concedido por esse vinculo
 | Selecao na interface | Criterio | Exemplo |
 | --- | --- | --- |
 | Toda a casa | Sem filtro personId; somente a casa autorizada | John + Admin + sem pessoa |
-| Casa / sem pessoa | personId nulo (query personId=unassigned) | Somente gastos compartilhados sem atribuicao |
 | Uma pessoa | personId escolhido | Somente John, ou somente Admin |
 
-Exemplo: John registra R$ 100 e Admin R$ 200, sem lancamentos sem pessoa.
-Toda a casa mostra R$ 300; Casa / sem pessoa mostra zero, no mesmo periodo e
-demais filtros. Os dois lancamentos continuam pertencendo a mesma casa.
-Selecionar sem pessoa no cadastro atribui o gasto a essa visao; nao o divide
-automaticamente entre membros. Isso nao altera quem e o autor do registro.
+Se John registra R$ 100, Admin R$ 200 e há R$ 50 da casa, Toda a casa mostra
+R$ 350. Os filtros individuais mostram R$ 100 e R$ 200. O lançamento registrado
+como Casa entra integralmente no consolidado. A API mantém personId=unassigned
+para clientes que consultam diretamente os lançamentos com personId nulo.
 
 ## Transacoes e classificacao
 
@@ -74,6 +74,23 @@ final/relatorios fora da faixa segura retornam 400 sem gravar valor arredondado.
 `adjustment` foi adicionado como preparacao, mas nao tem sentido positivo/negativo
 definido. Sua criacao/substituicao esta bloqueada; registros legados continuam
 sem efeito no saldo e nao devem ser usados para conciliacao. Tambem nao ha tratamento de estornos ou conversao entre moedas.
+
+## Contas pessoais e rateio
+
+O titular de uma conta pessoal é o login que a cadastrou. O servidor exige esse
+login para consultar o cadastro, filtrar o extrato ou usar a conta em
+lançamentos, transferências e recorrências. Contas compartilhadas ficam
+disponíveis aos membros da casa. Mudar o login associado a uma pessoa preserva
+o titular persistido da conta. Os demais membros veem o valor e a moeda dos
+movimentos da casa com os vínculos de contas pessoais ocultos.
+
+O rateio aceita duas ou mais pessoas distintas e ativas com login na casa.
+Usa a moeda da casa na data de criação. A soma das partes, em centavos inteiros
+positivos, deve ser igual ao valor total. Cada parte segue as mesmas regras de
+relatórios, categoria e orçamento que uma despesa comum. Após confirmar, só
+a parte da pessoa movimenta a conta selecionada. O consolidado soma as partes.
+Desfazer a confirmação estorna o débito e deixa a parte pendente. O autor pode
+cancelar o grupo inteiro quando todas as partes estiverem pendentes.
 
 ## Saldos
 

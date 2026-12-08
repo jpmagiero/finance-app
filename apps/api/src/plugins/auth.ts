@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { db } from "../db";
 import {
-  accounts,
   budgets,
   categories,
   householdPeople,
@@ -39,12 +38,15 @@ export async function registerAuth(app: FastifyInstance) {
     const mutation = !["GET", "HEAD", "OPTIONS"].includes(String(route.method));
     schema.response = {
       ...(schema.response as Record<string, unknown> | undefined),
-      400: errorResponseSchema,
-      401: errorResponseSchema,
-      403: errorResponseSchema,
-      404: errorResponseSchema,
-      409: errorResponseSchema,
-      429: errorResponseSchema,
+      400: { ...errorResponseSchema, description: "Dados inválidos ou operação incompatível." },
+      401: {
+        ...errorResponseSchema,
+        description: "Credenciais inválidas ou sessão ausente ou expirada.",
+      },
+      403: { ...errorResponseSchema, description: "Acesso negado ou token CSRF inválido." },
+      404: { ...errorResponseSchema, description: "Recurso indisponível para a sessão." },
+      409: { ...errorResponseSchema, description: "Conflito com um registro existente." },
+      429: { ...errorResponseSchema, description: "Limite de tentativas atingido." },
     };
     if (!publicRoute)
       schema.security = [mutation ? { sessionCookie: [], csrfToken: [] } : { sessionCookie: [] }];
@@ -89,7 +91,6 @@ export async function registerAuth(app: FastifyInstance) {
       const resource = path.split("/")[1];
       const tables = {
         people: householdPeople,
-        accounts,
         budgets,
         categories,
         payees,
@@ -112,6 +113,7 @@ export async function registerAuth(app: FastifyInstance) {
       writes &&
       !path.startsWith("/transactions") &&
       !path.startsWith("/recurring") &&
+      !path.startsWith("/accounts") &&
       !path.startsWith("/budgets") &&
       !path.startsWith("/auth/") &&
       request.identity.role === "member"

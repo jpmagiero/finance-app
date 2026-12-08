@@ -1,12 +1,8 @@
 import { createPayeeSchema, updatePayeeSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import {
-  genericArrayResponseSchema,
-  genericObjectResponseSchema,
-  householdIdQuerySchema,
-  idParamSchema,
-} from "../lib/docs";
+import { payeeRef } from "../lib/catalog-docs";
+import { householdIdQuerySchema, idParamSchema, noContentResponseSchema } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
 import {
   createPayee,
@@ -48,7 +44,7 @@ export const payeeRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Payees"],
         summary: "Lista favorecidos e pagadores",
         querystring: householdIdQuerySchema,
-        response: { 200: genericArrayResponseSchema },
+        response: { 200: { type: "array", items: payeeRef } },
       },
     },
     async (request, reply) => {
@@ -69,7 +65,7 @@ export const payeeRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Payees"],
         summary: "Busca um favorecido ou pagador",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: payeeRef },
       },
     },
     async (request, reply) => {
@@ -90,7 +86,7 @@ export const payeeRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Payees"],
         summary: "Cria um favorecido ou pagador",
         body: payeeBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: payeeRef },
       },
     },
     async (request, reply) => {
@@ -112,7 +108,7 @@ export const payeeRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza um favorecido ou pagador",
         params: idParamSchema,
         body: updatePayeeBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: payeeRef },
       },
     },
     async (request, reply) => {
@@ -134,6 +130,7 @@ export const payeeRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Payees"],
         summary: "Exclui um favorecido ou pagador se nao estiver em uso",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {

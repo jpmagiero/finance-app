@@ -1,20 +1,36 @@
-import { createTransactionSchema, dateStringSchema } from "@finance/shared";
+import {
+  confirmExpenseShareSchema,
+  createTransactionSchema,
+  dateStringSchema,
+  expenseShareSchema,
+} from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
   dateStringProperty,
-  genericArrayResponseSchema,
   genericObjectResponseSchema,
   idParamSchema,
+  moneyCentsProperty,
+  noContentResponseSchema,
   nullableStringProperty,
+  recordProperties,
+  timestampProperties,
 } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
+import {
+  cancelExpenseGroup,
+  confirmExpenseShare,
+  createExpenseShares,
+  undoExpenseShare,
+} from "../services/expense-shares-service";
 import {
   createTransaction,
   deleteTransaction,
   getTransaction,
   listTransactionPage,
   listTransactions,
+  transactionForViewer,
+  transactionsForViewer,
   updateTransaction,
 } from "../services/transactions-service";
 
@@ -56,7 +72,7 @@ export const transactionBodySchema = {
       enum: ["pending", "confirmed", "canceled"],
       default: "confirmed",
     },
-    amountCents: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    amountCents: { ...moneyCentsProperty, minimum: 1 },
     description: nullableStringProperty,
     notes: nullableStringProperty,
     transactionDate: dateStringProperty,
@@ -70,7 +86,7 @@ export const transactionBodySchema = {
         required: ["amountCents"],
         properties: {
           categoryId: nullableStringProperty,
-          amountCents: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+          amountCents: { ...moneyCentsProperty, minimum: 1 },
           description: nullableStringProperty,
         },
       },
@@ -83,7 +99,182 @@ export const transactionBodySchema = {
   },
 } as const;
 
+const shareAmount = transactionBodySchema.properties.amountCents;
+const createSharesBodySchema = {
+  type: "object",
+  required: ["householdId", "description", "transactionDate", "amountCents", "shares"],
+  properties: {
+    householdId: { type: "string" },
+    description: { type: "string", minLength: 1, maxLength: 180 },
+    transactionDate: dateStringProperty,
+    payeeId: nullableStringProperty,
+    categoryId: nullableStringProperty,
+    amountCents: shareAmount,
+    shares: {
+      type: "array",
+      minItems: 2,
+      items: {
+        type: "object",
+        required: ["personId", "amountCents"],
+        properties: { personId: { type: "string" }, amountCents: shareAmount },
+      },
+    },
+  },
+} as const;
+
+const {
+  splits: _requestSplits,
+  tagIds: _requestTagIds,
+  ...transactionRecordProperties
+} = transactionBodySchema.properties;
+
+const transactionResponseSchema = {
+  ...genericObjectResponseSchema,
+  properties: {
+    ...transactionRecordProperties,
+    status: { type: "string", enum: transactionBodySchema.properties.status.enum },
+    amountCents: moneyCentsProperty,
+    transactionDate: { type: "string", description: "Data do lançamento (AAAA-MM-DD)." },
+    competenceDate: {
+      ...nullableStringProperty,
+      description: "Data de competência informada (AAAA-MM-DD).",
+    },
+    ...recordProperties,
+    type: { type: "string", enum: [...transactionBodySchema.properties.type.enum, "adjustment"] },
+    accountId: {
+      ...nullableStringProperty,
+      description: "Conta de origem, quando acessível à sessão.",
+    },
+    transferAccountId: {
+      ...nullableStringProperty,
+      description: "Conta de destino, quando acessível à sessão.",
+    },
+    currency: {
+      ...nullableStringProperty,
+      description: "Moeda da operação; quando ausente, vale a moeda da casa.",
+    },
+    canManage: {
+      type: "boolean",
+      description: "Permissão sobre as contas vinculadas. Uma parte de rateio usa ações próprias.",
+    },
+    isRecurring: { type: "boolean" },
+    recurringTransactionId: nullableStringProperty,
+    occurrenceDate: nullableStringProperty,
+    createdByUserId: nullableStringProperty,
+    linkedTransactionId: nullableStringProperty,
+    deletedAt: nullableStringProperty,
+    expenseShareGroupId: {
+      ...nullableStringProperty,
+      description: "Identificador comum às partes de um rateio.",
+    },
+    expenseShareCurrency: nullableStringProperty,
+  },
+} as const;
+const transactionDetailSchema = {
+  ...transactionResponseSchema,
+  properties: {
+    ...transactionResponseSchema.properties,
+    tagIds: { type: "array", items: { type: "string" } },
+    splits: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: true,
+        properties: {
+          id: { type: "string" },
+          transactionId: { type: "string" },
+          categoryId: nullableStringProperty,
+          amountCents: moneyCentsProperty,
+          description: nullableStringProperty,
+          ...timestampProperties,
+        },
+      },
+    },
+  },
+} as const;
+
+const transactionListResponseSchema = {
+  type: "array",
+  items: transactionResponseSchema,
+} as const;
+
 export const transactionRoutes: FastifyPluginAsync = async (app) => {
+  app.post(
+    "/expense-shares",
+    {
+      schema: {
+        tags: ["Expense Shares"],
+        summary: "Cria as partes pendentes de uma despesa rateada",
+        description:
+          "Informe duas ou mais pessoas com login ativo. A soma das partes deve ser igual ao total da despesa.",
+        body: createSharesBodySchema,
+        response: { 201: { type: "array", items: transactionDetailSchema } },
+      },
+    },
+    async (request, reply) => {
+      const { householdId, userId } = request.identity;
+      const shares = createExpenseShares(expenseShareSchema.parse(request.body), request.identity);
+      return reply.code(201).send(transactionsForViewer(shares, householdId, userId));
+    },
+  );
+  app.post(
+    "/:id/share-confirmation",
+    {
+      schema: {
+        tags: ["Expense Shares"],
+        summary: "Confirma a propria parte e debita a conta escolhida",
+        params: idParamSchema,
+        body: {
+          type: "object",
+          required: ["accountId"],
+          properties: { accountId: { type: "string" } },
+        },
+        response: { 200: transactionDetailSchema },
+      },
+    },
+    async (request) =>
+      transactionForViewer(
+        confirmExpenseShare(
+          idParamsSchema.parse(request.params).id,
+          confirmExpenseShareSchema.parse(request.body).accountId,
+          request.identity,
+        ),
+        request.identity.userId,
+      ),
+  );
+  app.delete(
+    "/:id/share-confirmation",
+    {
+      schema: {
+        tags: ["Expense Shares"],
+        summary: "Desfaz a confirmacao da propria parte e reverte o debito",
+        params: idParamSchema,
+        response: { 200: transactionDetailSchema },
+      },
+    },
+    async (request) =>
+      transactionForViewer(
+        undoExpenseShare(idParamsSchema.parse(request.params).id, request.identity),
+        request.identity.userId,
+      ),
+  );
+  app.delete(
+    "/:id/share-group",
+    {
+      schema: {
+        tags: ["Expense Shares"],
+        summary: "Cancela um rateio cujas partes ainda estão pendentes",
+        description:
+          "Apenas quem criou o rateio pode cancelá-lo. Desfaça as confirmações antes de cancelar.",
+        params: idParamSchema,
+        response: { 204: noContentResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      cancelExpenseGroup(idParamsSchema.parse(request.params).id, request.identity);
+      return reply.code(204).send();
+    },
+  );
   app.get(
     "/",
     {
@@ -91,7 +282,7 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Transactions"],
         summary: "Lista transacoes de uma casa",
         description:
-          "Datas validas; from <= to. page ativa resposta {items,total,page,pageSize}; sem page retorna array. Conta inclui transferencias recebidas. personId=unassigned filtra casa.",
+          "Informe page para obter items, total, page e pageSize. Sem page, a resposta é uma lista. O filtro de conta inclui transferências recebidas e respeita o acesso da sessão.",
         querystring: {
           type: "object",
           required: ["householdId"],
@@ -110,14 +301,32 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
             limit: { type: "integer", minimum: 1, maximum: 200, default: 50 },
           },
         },
-        response: { 200: { anyOf: [genericArrayResponseSchema, genericObjectResponseSchema] } },
+        response: {
+          200: {
+            anyOf: [
+              transactionListResponseSchema,
+              {
+                ...genericObjectResponseSchema,
+                properties: {
+                  items: transactionListResponseSchema,
+                  total: { type: "integer", minimum: 0 },
+                  page: { type: "integer", minimum: 1 },
+                  pageSize: { type: "integer", minimum: 1 },
+                },
+              },
+            ],
+          },
+        },
       },
     },
     async (request, reply) => {
       try {
         const query = listTransactionsQuerySchema.parse(request.query);
 
-        return query.page === undefined ? listTransactions(query) : listTransactionPage(query);
+        const { userId } = request.identity;
+        return query.page === undefined
+          ? listTransactions(query, userId)
+          : listTransactionPage(query, userId);
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -131,14 +340,14 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Transactions"],
         summary: "Busca uma transacao com splits e tags",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: transactionDetailSchema },
       },
     },
     async (request, reply) => {
       try {
         const params = idParamsSchema.parse(request.params);
 
-        return getTransaction(params.id);
+        return transactionForViewer(getTransaction(params.id), request.identity.userId);
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -152,14 +361,17 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Transactions"],
         summary: "Cria uma transacao",
         body: transactionBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: transactionDetailSchema },
       },
     },
     async (request, reply) => {
       try {
         const input = createTransactionSchema.parse(request.body);
 
-        return reply.status(201).send(createTransaction(input, request.identity.userId));
+        const { userId } = request.identity;
+        return reply
+          .status(201)
+          .send(transactionForViewer(createTransaction(input, userId), userId));
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -174,7 +386,7 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza uma transacao e recalcula impacto no saldo",
         params: idParamSchema,
         body: transactionBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: transactionDetailSchema },
       },
     },
     async (request, reply) => {
@@ -182,7 +394,8 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
         const params = idParamsSchema.parse(request.params);
         const input = createTransactionSchema.parse(request.body);
 
-        return updateTransaction(params.id, input);
+        const { userId } = request.identity;
+        return transactionForViewer(updateTransaction(params.id, input, userId), userId);
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -194,14 +407,16 @@ export const transactionRoutes: FastifyPluginAsync = async (app) => {
     {
       schema: {
         tags: ["Transactions"],
-        summary: "Remove uma transacao com soft delete",
+        summary: "Exclui um lançamento do histórico ativo",
+        description: "Preserva o registro no banco e reverte movimentos de saldo confirmados.",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {
       try {
         const params = idParamsSchema.parse(request.params);
-        deleteTransaction(params.id);
+        deleteTransaction(params.id, request.identity.userId);
 
         return reply.status(204).send();
       } catch (error) {

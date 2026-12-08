@@ -79,24 +79,40 @@ export function monthlyDashboard(input: { householdId: string; month: string; pe
     totals.set(key, total);
   }
   const days = new Map<string, { income: bigint; expense: bigint }>();
+  const people = new Map<string | null, { income: bigint; expense: bigint }>();
   for (const t of selected) {
     const day = days.get(t.transactionDate) ?? { income: 0n, expense: 0n };
-    if (t.type === "income") day.income += moneyAsBigInt(t.amountCents);
-    if (t.type === "expense") day.expense += moneyAsBigInt(t.amountCents);
     days.set(t.transactionDate, day);
+    if (t.type !== "income" && t.type !== "expense") continue;
+    const person = people.get(t.personId) ?? { income: 0n, expense: 0n };
+    const amount = moneyAsBigInt(t.amountCents);
+    day[t.type] += amount;
+    person[t.type] += amount;
+    people.set(t.personId, person);
   }
   const incomeCents = config?.includePendingInReports === false ? income("confirmed") : income();
   const expenseCents = config?.includePendingInReports === false ? expense("confirmed") : expense();
-  const currencies = db
-    .select({ currency: accounts.currency })
-    .from(accounts)
-    .where(eq(accounts.householdId, input.householdId))
-    .all();
+  const currency = config?.currency ?? "BRL";
+  const accountCurrencies = new Map(
+    db
+      .select({ id: accounts.id, currency: accounts.currency })
+      .from(accounts)
+      .where(eq(accounts.householdId, input.householdId))
+      .all()
+      .map((account) => [account.id, account.currency]),
+  );
+  const hasMixedCurrencies = rows.some(
+    (transaction) =>
+      (transaction.type === "income" || transaction.type === "expense") &&
+      (transaction.expenseShareCurrency ??
+        (transaction.accountId && accountCurrencies.get(transaction.accountId)) ??
+        currency) !== currency,
+  );
   return {
     month: input.month,
     from: period.from,
     to: period.to,
-    currency: config?.currency ?? "BRL",
+    currency,
     incomeCents,
     expenseCents,
     balanceCents: safeMoneyCents(moneyAsBigInt(incomeCents) - moneyAsBigInt(expenseCents)),
@@ -105,7 +121,12 @@ export function monthlyDashboard(input: { householdId: string; month: string; pe
     pendingIncomeCents: income("pending"),
     pendingExpenseCents: expense("pending"),
     transactionCount: selected.length,
-    hasMixedCurrencies: currencies.some((a) => a.currency !== (config?.currency ?? "BRL")),
+    hasMixedCurrencies,
+    byPerson: [...people].map(([personId, value]) => ({
+      personId,
+      incomeCents: safeMoneyCents(value.income),
+      expenseCents: safeMoneyCents(value.expense),
+    })),
     categories: [...totals.values()]
       .map((t) => ({ category: t.category, amountCents: safeMoneyCents(t.amount) }))
       .sort((a, b) => b.amountCents - a.amountCents),

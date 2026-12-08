@@ -203,7 +203,9 @@ function calculateBudgetSummary(id: string): BudgetSummary {
       categoryName: categories.name,
       status: transactions.status,
       amountCents: transactionSplits.amountCents,
-      currency: accounts.currency,
+      currency: sql<
+        string | null
+      >`coalesce(${transactions.expenseShareCurrency}, ${accounts.currency})`,
     })
     .from(transactionSplits)
     .innerJoin(transactions, eq(transactionSplits.transactionId, transactions.id))

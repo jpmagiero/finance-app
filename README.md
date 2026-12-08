@@ -78,7 +78,7 @@ Para detalhes de instalacao, variaveis e recuperacao dos dados, consulte o
 
 - API: <http://localhost:3333>
 - Swagger UI: <http://localhost:3333/docs>
-- OpenAPI JSON: <http://localhost:3333/docs/json>
+- OpenAPI: [JSON](http://localhost:3333/docs/json) e [YAML](http://localhost:3333/docs/yaml)
 - Frontend, ao executar `pnpm dev:web`: <http://localhost:5173>
 
 O comando auth:provision pede os dados do primeiro login e uma senha de no minimo

@@ -1,11 +1,11 @@
 import { createPersonSchema, updatePersonSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { personRef } from "../lib/catalog-docs";
 import {
-  genericArrayResponseSchema,
-  genericObjectResponseSchema,
   householdIdQuerySchema,
   idParamSchema,
+  noContentResponseSchema,
   nullableStringProperty,
 } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
@@ -52,7 +52,14 @@ const updatePersonBodySchema = {
 export const peopleRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/:id/restore",
-    { schema: { tags: ["People"], summary: "Restaura cadastro arquivado", params: idParamSchema } },
+    {
+      schema: {
+        tags: ["People"],
+        summary: "Restaura cadastro arquivado",
+        params: idParamSchema,
+        response: { 204: noContentResponseSchema },
+      },
+    },
     async (request, reply) => {
       const params = idParamsSchema.parse(request.params);
       restoreResource("people", params.id);
@@ -73,7 +80,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
             includeInactive: { type: "string", enum: ["true", "false"] },
           },
         },
-        response: { 200: genericArrayResponseSchema },
+        response: { 200: { type: "array", items: personRef } },
       },
     },
     async (request, reply) => {
@@ -94,7 +101,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
         tags: ["People"],
         summary: "Busca uma pessoa financeira",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: personRef },
       },
     },
     async (request, reply) => {
@@ -115,7 +122,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
         tags: ["People"],
         summary: "Cria uma pessoa financeira na casa",
         body: personBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: personRef },
       },
     },
     async (request, reply) => {
@@ -137,7 +144,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza uma pessoa financeira",
         params: idParamSchema,
         body: updatePersonBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: personRef },
       },
     },
     async (request, reply) => {
@@ -159,6 +166,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
         tags: ["People"],
         summary: "Arquiva uma pessoa financeira",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {

@@ -42,6 +42,7 @@ async function catalog(
   await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 }
 async function newEntry(page: Page) {
+  await go(page, "Lançamentos");
   await page.getByRole("button", { name: "Novo lançamento", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Data", { exact: true }).fill("2026-10-26");
@@ -56,6 +57,7 @@ test("administrator and member can complete the financial workflow on desktop an
   await signIn(page);
   await catalog(page, "Contas", "Banco E2E", async (dialog) => {
     await dialog.getByLabel("Saldo inicial", { exact: true }).fill("5000,00");
+    await dialog.getByLabel("Conta compartilhada com a casa", { exact: true }).check();
   });
   await catalog(page, "Contas", "Carteira E2E", async (dialog) => {
     await dialog.getByLabel("Tipo", { exact: true }).selectOption("cash");
@@ -90,6 +92,7 @@ test("administrator and member can complete the financial workflow on desktop an
 
   dialog = await newEntry(page);
   await dialog.getByLabel("Descrição", { exact: true }).fill("Compra dividida E2E");
+  await dialog.getByLabel("Pessoa", { exact: true }).selectOption({ label: "Casa" });
   await dialog.getByLabel("Valor", { exact: true }).fill("200,00");
   await dialog.getByRole("button", { name: "Adicionar divisão", exact: true }).click();
   await dialog.getByLabel("Valor da divisão", { exact: true }).nth(0).fill("120,00");
@@ -125,6 +128,30 @@ test("administrator and member can complete the financial workflow on desktop an
   await expect(page.locator(".metric.income strong")).toContainText("1.000,00");
   await expect(page.locator(".metric.balance strong")).toContainText("650,00");
   await expect(page.locator(".account-strip").getByText(/5.750,00/)).toBeVisible();
+
+  const view = page.getByLabel("Visão", { exact: true });
+  await expect(view).toHaveAccessibleDescription(
+    "Toda a casa reúne os lançamentos da casa e de todas as pessoas.",
+  );
+  await expect(view.locator("option[value=unassigned]")).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Pessoas da casa" })
+      .getByRole("row", { name: /Lançamentos da casa/ }),
+  ).toContainText("200,00");
+
+  await go(page, "Lançamentos");
+  await expect(page.getByRole("row").filter({ hasText: "Compra dividida E2E" })).toBeVisible();
+  await expect(row).toBeVisible();
+  await view.selectOption({ label: "Outra pessoa E2E" });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Compra dividida E2E" })).toHaveCount(0);
+
+  await go(page, "Visão geral");
+  await expect(page.locator(".metric.expense strong")).toContainText("150,00");
+  await view.selectOption({ label: "Toda a casa" });
+  await expect(page.locator(".metric.expense strong")).toContainText("350,00");
+
   await page.reload();
   await expect(page.getByRole("heading", { name: "Visão geral", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Novo lançamento", exact: true })).toBeEnabled();
@@ -145,6 +172,7 @@ test("administrator and member can complete the financial workflow on desktop an
   await page.getByRole("button", { name: "Sair da conta", exact: true }).click();
   await signIn(page, "member@example.invalid", "Synthetic-Member-123!");
   await go(page, "Cadastros");
+  await page.locator(".tabs").getByRole("button", { name: "Pessoas", exact: true }).click();
   await expect(page.getByRole("button", { name: "Adicionar", exact: true })).toHaveCount(0);
   await go(page, "Lançamentos");
   await page.getByRole("button", { name: "Excluir Compra E2E", exact: true }).click();
@@ -154,6 +182,7 @@ test("administrator and member can complete the financial workflow on desktop an
   await expect(page.locator(".metric.expense strong")).toContainText("200,00");
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#view-filter-help")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(
     page.locator(".nav-list").getByRole("button", { name: "Configurações", exact: true }),
@@ -171,4 +200,108 @@ test("bad credentials remain on login with a readable error", async ({ page }) =
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("E-mail ou senha incorretos");
   await expect(page.getByRole("heading", { name: "Entre na sua casa", exact: true })).toBeVisible();
+});
+
+test("each person confirms their own share and private balances stay with the account holder", async ({
+  page,
+}) => {
+  await signIn(page);
+  const newTransaction = page.getByRole("button", { name: "Novo lançamento", exact: true });
+  await expect(newTransaction).toBeVisible();
+  for (const tab of ["Recorrências", "Orçamentos", "Cadastros", "Configurações"]) {
+    await go(page, tab);
+    await expect(newTransaction).toHaveCount(0);
+  }
+  await go(page, "Lançamentos");
+  await expect(newTransaction).toBeVisible();
+
+  await catalog(page, "Contas", "Conta privada do titular E2E", async (dialog) => {
+    await dialog.getByLabel("Saldo inicial", { exact: true }).fill("10000,00");
+  });
+  await go(page, "Configurações");
+  const member = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Criar login de membro", exact: true }),
+  });
+  const email = "expense-share@example.invalid";
+  const password = "Synthetic-Share-123!";
+  await member.getByLabel("Nome", { exact: true }).fill("Participante do rateio E2E");
+  await member.getByLabel("E-mail", { exact: true }).fill(email);
+  await member.getByLabel("Senha inicial").fill(password);
+  await member.getByRole("button", { name: "Criar login de membro", exact: true }).click();
+  await expect(page.locator(".success-banner")).toContainText("Login criado");
+
+  await go(page, "Visão geral");
+  await page.getByLabel("Período", { exact: true }).fill("2030-05");
+  await newTransaction.click();
+  await page.getByRole("button", { name: "Dividir despesa entre pessoas", exact: true }).click();
+  const share = page.getByRole("dialog", { name: "Dividir despesa entre pessoas" });
+  await share.getByLabel("Descrição", { exact: true }).fill("Mercado rateado E2E");
+  await share.getByLabel("Data", { exact: true }).fill("2030-05-12");
+  await share.getByLabel("Valor total (BRL)", { exact: true }).fill("100,01");
+  await share
+    .getByRole("combobox", { name: "Pessoa 2", exact: true })
+    .selectOption({ label: "Participante do rateio E2E" });
+  await share.getByRole("button", { name: "Dividir igualmente", exact: true }).click();
+  await expect(share.getByLabel("Valor da parte 1", { exact: true })).toHaveValue("50,01");
+  await expect(share.getByLabel("Valor da parte 2", { exact: true })).toHaveValue("50,00");
+  await share.getByRole("button", { name: "Criar rateio", exact: true }).click();
+  await expect(share).toBeHidden();
+
+  const people = page.getByRole("region", { name: "Pessoas da casa" });
+  await expect(people.getByRole("row").filter({ hasText: "Pessoa de teste" })).toContainText(
+    "50,01",
+  );
+  await expect(
+    people.getByRole("row").filter({ hasText: "Participante do rateio E2E" }),
+  ).toContainText("50,00");
+  await expect(page.locator(".metric.expense strong")).toContainText("100,01");
+
+  async function confirmMyShare(accountName: string) {
+    await page
+      .getByRole("button", { name: "Confirmar minha parte de Mercado rateado E2E", exact: true })
+      .click();
+    const confirmation = page.getByRole("dialog", { name: "Confirmar minha parte" });
+    await expect(confirmation.getByRole("option", { name: accountName, exact: true })).toHaveCount(
+      1,
+    );
+    await confirmation
+      .getByRole("combobox", { name: "Conta para débito", exact: true })
+      .selectOption({ label: accountName });
+    await confirmation.getByRole("button", { name: "Confirmar débito", exact: true }).click();
+    await expect(confirmation).toBeHidden();
+  }
+  await confirmMyShare("Conta privada do titular E2E");
+  await expect(page.locator(".account-strip").getByText(/9.949,99/)).toBeVisible();
+  await page.getByRole("button", { name: "Sair da conta", exact: true }).click();
+
+  await signIn(page, email, password);
+  await expect(
+    page.locator(".account-strip").getByText("Conta privada do titular E2E", { exact: true }),
+  ).toHaveCount(0);
+  await go(page, "Cadastros");
+  await expect(page.getByText("Conta privada do titular E2E", { exact: true })).toHaveCount(0);
+  await catalog(page, "Contas", "Conta privada do titular E2E", async (dialog) => {
+    await dialog.getByLabel("Saldo inicial", { exact: true }).fill("100,00");
+  });
+  const sameNameAccounts = page
+    .locator(".catalog-row")
+    .filter({ hasText: "Conta privada do titular E2E" });
+  await expect(sameNameAccounts).toHaveCount(1);
+  await expect(sameNameAccounts).toContainText("100,00");
+  await go(page, "Visão geral");
+  await page.getByLabel("Período", { exact: true }).fill("2030-05");
+  const holderShare = page
+    .getByRole("row")
+    .filter({ hasText: "Mercado rateado E2E" })
+    .filter({ hasText: "Pessoa de teste" });
+  await expect(holderShare).toBeVisible();
+  await expect(holderShare).not.toContainText("Conta privada do titular E2E");
+  await confirmMyShare("Conta privada do titular E2E");
+  await page
+    .getByLabel("Visão", { exact: true })
+    .selectOption({ label: "Participante do rateio E2E" });
+  await expect(page.locator(".metric.expense strong")).toContainText("50,00");
+  await expect(page.locator(".account-strip").getByText(/50,00/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

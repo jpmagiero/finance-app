@@ -280,8 +280,9 @@ button {
 }
 .period-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
-  gap: 12px;
+  gap: 6px 12px;
   margin-bottom: 22px;
 }
 .period-controls :where(label) {
@@ -302,6 +303,10 @@ button {
   align-self: center;
   font-size: 0.73rem;
   color: var(--muted);
+}
+.period-hint {
+  flex-basis: 100%;
+  margin: 0;
 }
 .summary-grid {
   display: grid;
@@ -348,6 +353,9 @@ button {
 .metric.balance {
   background: #eaf0df;
   border-color: #e1e9d3;
+}
+.people-summary {
+  margin-bottom: 20px;
 }
 .dashboard-grid {
   display: grid;
@@ -475,6 +483,9 @@ button {
   display: block;
   height: 100%;
   border-radius: 8px;
+}
+.accounts-summary > h2 {
+  margin-bottom: 10px;
 }
 .account-strip {
   display: flex;

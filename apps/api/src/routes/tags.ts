@@ -1,11 +1,11 @@
 import { createTagSchema, updateTagSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { tagRef } from "../lib/catalog-docs";
 import {
-  genericArrayResponseSchema,
-  genericObjectResponseSchema,
   householdIdQuerySchema,
   idParamSchema,
+  noContentResponseSchema,
   nullableStringProperty,
 } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
@@ -45,7 +45,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Tags"],
         summary: "Lista tags de uma casa",
         querystring: householdIdQuerySchema,
-        response: { 200: genericArrayResponseSchema },
+        response: { 200: { type: "array", items: tagRef } },
       },
     },
     async (request, reply) => {
@@ -66,7 +66,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Tags"],
         summary: "Busca uma tag",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: tagRef },
       },
     },
     async (request, reply) => {
@@ -87,7 +87,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Tags"],
         summary: "Cria uma tag",
         body: tagBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: tagRef },
       },
     },
     async (request, reply) => {
@@ -109,7 +109,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza uma tag",
         params: idParamSchema,
         body: updateTagBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: tagRef },
       },
     },
     async (request, reply) => {
@@ -131,6 +131,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Tags"],
         summary: "Exclui uma tag se nao estiver em uso",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {

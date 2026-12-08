@@ -27,7 +27,7 @@ A prioridade anterior foi concluir a API; a interface financeira ja esta funcion
 Previsao de gastos e renda fica para uma etapa posterior, com base no historico,
 recorrencias, compromissos futuros e medias por categoria.
 
-Ficaram fora agora: importacoes CSV/OFX, anexos/comprovantes, rateio entre pessoas,
+Ficaram fora agora: importacoes CSV/OFX, anexos/comprovantes,
 convites por e-mail, auditoria detalhada, faturas completas e parcelamento avancado.
 Nao existem integracoes bancarias ou uso de IA em runtime.
 

@@ -126,11 +126,37 @@ function snapshot() {
   };
 }
 
-test("boot, health and OpenAPI expose the financial routes", async () => {
+test("OpenAPI groups financial routes and documents their successful responses", async () => {
   await request("GET", "/health/");
   const docs = await request("GET", "/docs/json");
-  assert.ok(docs.paths["/transactions/"]);
+  const tags = new Set<string>(docs.tags.map((tag: { name: string }) => tag.name));
+  assert.deepEqual(docs.paths["/transactions/expense-shares"].post.tags, ["Expense Shares"]);
+  assert.deepEqual(docs.paths["/recurring/"].get.tags, ["Recurring"]);
+  assert.deepEqual(docs.paths["/budgets/"].get.tags, ["Budgets"]);
   assert.ok(docs.paths["/accounts/{id}/recalculate-balance"]);
+  assert.ok(docs.components.schemas.Person);
+  assert.ok(docs.components.schemas.HouseholdSettings);
+  type Operation = { summary?: string; tags?: string[]; responses: Record<string, object> };
+  for (const [path, methods] of Object.entries<Record<string, Operation>>(docs.paths)) {
+    for (const [method, operation] of Object.entries(methods)) {
+      const context = `${method} ${path}`;
+      assert.ok(operation.summary, context);
+      assert.ok(operation.tags?.length && operation.tags.every((tag) => tags.has(tag)), context);
+      assert.ok(
+        Object.keys(operation.responses).some((status) => status.startsWith("2")),
+        context,
+      );
+    }
+  }
+  const logout = docs.paths["/auth/logout"].post.responses["204"];
+  assert.ok(logout.description);
+  assert.equal(logout.content, undefined);
+  const dashboard =
+    docs.paths["/dashboard/monthly"].get.responses["200"].content["application/json"].schema
+      .properties;
+  assert.ok(dashboard.byPerson);
+  assert.ok(dashboard.flow);
+  assert.ok(dashboard.confirmedExpenseCents);
 });
 
 for (const type of ["income", "expense"] as const) {
@@ -358,7 +384,14 @@ test("recalculation repairs a corrupted cache", async () => {
 test("transfers between legacy accounts with different currencies are rejected", async () => {
   const a = await account();
   db.insert(accounts)
-    .values({ id: "usd", householdId: "home", name: "Dollar", type: "checking", currency: "USD" })
+    .values({
+      id: "usd",
+      householdId: "home",
+      name: "Dollar",
+      type: "checking",
+      currency: "USD",
+      isShared: true,
+    })
     .run();
   const before = snapshot();
   await request(
@@ -616,9 +649,11 @@ test("services enforce validation even without HTTP", async () => {
     ),
   );
   assert.throws(() =>
-    accountService.updateAccount(a.id, { currentBalanceCents: 1 } as unknown as Parameters<
-      typeof accountService.updateAccount
-    >[1]),
+    accountService.updateAccount(
+      a.id,
+      { currentBalanceCents: 1 } as unknown as Parameters<typeof accountService.updateAccount>[1],
+      { householdId: "home", userId: "owner", role: "owner" },
+    ),
   );
   await balances([[a.id, 9000]]);
 });
@@ -637,6 +672,12 @@ test("OpenAPI documents safe amounts, calendar dates, adjustment restriction and
     docs.paths["/accounts/"].post.requestBody.content["application/json"].schema.not.required,
     ["currentBalanceCents"],
   );
+  const account =
+    docs.paths["/accounts/"].post.responses["201"].content["application/json"].schema.properties;
+  assert.equal(account.currentBalanceCents.readOnly, true);
+  assert.ok(account.isShared);
+  const session = docs.paths["/auth/me"].get.responses["200"].content["application/json"].schema;
+  assert.ok(session.properties.csrfToken);
 });
 
 test("failure inserting the second split rolls back all prior writes", async () => {

@@ -17,10 +17,16 @@ Consulte [API](docs/api.md) e [banco](docs/banco-de-dados.md) conforme a tarefa.
 - `users` representa login; `household_people` representa a pessoa financeira.
 - Pessoa, conta e favorecido sao opcionais nas transacoes; casa e obrigatoria.
 - Uma pessoa pode lancar gastos de outra sem trocar de login.
-- Toda a casa consolida todas as pessoas; Casa / sem pessoa filtra personId nulo.
+- O seletor Visão tem Toda a casa e as pessoas financeiras. Lançamentos com
+  personId nulo aparecem em Toda a casa. O filtro unassigned permanece na API.
   Nao confundir autor do login, pessoa financeira e membership da casa.
 - Tags e settings fazem parte do MVP; settings e uma tabela tipada por casa.
-- Imports, attachments, convites e rateio entre pessoas continuam adiados.
+- Imports, attachments e convites continuam adiados.
+- Contas pessoais são cadastradas pelo próprio login e aparecem apenas para ele.
+  Outros membros podem consultar os movimentos da casa sem receber referências
+  às contas pessoais. Contas compartilhadas ficam disponíveis na casa.
+- Rateio de despesa cria partes pendentes por pessoa com login, na moeda da casa.
+  Cada login confirma sua parte e autoriza o débito da conta escolhida.
 - Sessoes persistentes foram adotadas: cookie HttpOnly, CSRF e hash do token;
   senhas com scrypt. Nunca adicionar bypass de autenticacao ao app real.
 - Primeira entrega: lancamentos/dashboard. Recorrencias agora possuem API/UI,
@@ -66,7 +72,7 @@ original e historico. Nao reimplementar recorrencias/orcamentos ja entregues.
 Nao iniciar deploy como proximo bloco: usuario priorizou o produto.
 A proxima feature ainda deve ser escolhida; ver opcoes e criterios no backlog.
 Git nao leva dados privados; usar o guia de retomada para banco novo ou restore,
-sem seed em banco existente. Ultima evidencia registrada: 121 testes Node/4 E2E,
+sem seed em banco existente. Ultima evidencia registrada: 124 testes Node/5 E2E,
 nao garantia de setup em outra maquina; repetir verificacoes no novo ambiente.
 
 Consulte [Skills e MCP](docs/skills-e-mcp.md) para ferramentas recomendadas.

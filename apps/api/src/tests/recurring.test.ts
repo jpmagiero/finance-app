@@ -166,6 +166,7 @@ beforeEach(async () => {
       householdId: "home",
       name: "Synthetic bank",
       type: "checking",
+      isShared: true,
       initialBalanceCents: 10000,
       currentBalanceCents: 10000,
     })

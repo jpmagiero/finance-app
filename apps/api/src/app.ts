@@ -87,7 +87,13 @@ export async function buildApp(options: FastifyServerOptions = {}) {
       config: { public: true },
       schema: {
         tags: ["Health"],
-        summary: "Informacoes basicas da API",
+        summary: "Mostra as informações básicas da API",
+        response: {
+          200: {
+            type: "object",
+            properties: { name: { type: "string" }, status: { type: "string", enum: ["ok"] } },
+          },
+        },
       },
     },
     async () => ({

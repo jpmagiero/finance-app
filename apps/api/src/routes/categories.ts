@@ -1,12 +1,8 @@
 import { createCategorySchema, updateCategorySchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import {
-  genericArrayResponseSchema,
-  genericObjectResponseSchema,
-  idParamSchema,
-  nullableStringProperty,
-} from "../lib/docs";
+import { categoryRef } from "../lib/catalog-docs";
+import { idParamSchema, noContentResponseSchema, nullableStringProperty } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
 import { restoreResource } from "../services/archive-service";
 import {
@@ -59,6 +55,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Categories"],
         summary: "Restaura cadastro arquivado",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {
@@ -83,7 +80,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
             includeArchived: { type: "string", enum: ["true", "false"] },
           },
         },
-        response: { 200: genericArrayResponseSchema },
+        response: { 200: { type: "array", items: categoryRef } },
       },
     },
     async (request, reply) => {
@@ -108,7 +105,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Categories"],
         summary: "Busca uma categoria",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: categoryRef },
       },
     },
     async (request, reply) => {
@@ -129,7 +126,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Categories"],
         summary: "Cria uma categoria",
         body: categoryBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: categoryRef },
       },
     },
     async (request, reply) => {
@@ -151,7 +148,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
         summary: "Atualiza uma categoria",
         params: idParamSchema,
         body: updateCategoryBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: categoryRef },
       },
     },
     async (request, reply) => {
@@ -173,6 +170,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Categories"],
         summary: "Arquiva uma categoria",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {

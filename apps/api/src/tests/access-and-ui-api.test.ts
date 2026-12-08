@@ -625,3 +625,274 @@ test("malformed JSON and unsupported media keep client error statuses", async ()
   });
   assert.equal(unsupported.statusCode, 415);
 });
+
+test("private accounts are visible and manageable only by their holder even for administrators", async () => {
+  await signIn();
+  const createAccount = (extra: Record<string, unknown>) =>
+    req(
+      "POST",
+      "/accounts/",
+      {
+        householdId: "home",
+        name: "Banco",
+        type: "checking",
+        initialBalanceCents: 1000000,
+        ...extra,
+      },
+      201,
+    );
+  const privateAccount = await createAccount({
+    creditLimitCents: 1000,
+    institution: "Instituicao privada",
+  });
+  await req(
+    "POST",
+    "/accounts/",
+    {
+      householdId: "home",
+      name: "Banco de outra pessoa",
+      type: "checking",
+      personId: "person",
+    },
+    403,
+  );
+  const sharedAccount = await createAccount({ isShared: true, initialBalanceCents: 7000 });
+  const unusedUsd = await createAccount({ isShared: true, currency: "USD" });
+  assert.equal(privateAccount.currentBalanceCents, 1000000);
+  assert.equal(privateAccount.canUse, true);
+  const dashboard = await req("GET", "/dashboard/monthly?householdId=home&month=2026-10");
+  assert.equal(dashboard.hasMixedCurrencies, false);
+  await req("DELETE", `/accounts/${unusedUsd.id}`, undefined, 204);
+
+  await signIn("member@example.invalid");
+  const ownAccount = await createAccount({});
+  assert.equal(ownAccount.personId, "person");
+  const hidden = await req("GET", `/accounts/${privateAccount.id}`, undefined, 404);
+  assert.deepEqual(hidden, await req("GET", "/accounts/missing", undefined, 404));
+  const list = await req("GET", "/accounts/?householdId=home&includeArchived=true");
+  assert.deepEqual(
+    list.map((entry: { id: string }) => entry.id).sort(),
+    [ownAccount.id, sharedAccount.id, unusedUsd.id].sort(),
+  );
+  assert.equal(JSON.stringify(list).includes("Instituicao privada"), false);
+  assert.equal(
+    list.find((entry: { id: string }) => entry.id === sharedAccount.id).currentBalanceCents,
+    7000,
+  );
+  await req("POST", "/transactions/", input({ accountId: privateAccount.id }), 404);
+  await req(
+    "POST",
+    "/transactions/",
+    input({ type: "transfer", accountId: ownAccount.id, transferAccountId: privateAccount.id }),
+    404,
+  );
+  await req("PUT", `/accounts/${sharedAccount.id}`, { initialBalanceCents: 12 }, 403);
+
+  await signIn();
+  await req("PUT", `/accounts/${ownAccount.id}`, { isShared: true }, 404);
+  await req("POST", `/accounts/${ownAccount.id}/recalculate-balance`, undefined, 404);
+  await req("POST", `/accounts/${ownAccount.id}/restore`, undefined, 404);
+  await req("DELETE", `/accounts/${ownAccount.id}`, undefined, 404);
+  await req("GET", `/accounts/${ownAccount.id}`, undefined, 404);
+});
+
+test("expense shares debit only each participant's selected account and sum once in the house", async () => {
+  db.insert(householdPeople)
+    .values({ id: "owner-person", householdId: "home", userId: "owner", name: "Owner" })
+    .run();
+  await signIn();
+  const privateAccount = await req(
+    "POST",
+    "/accounts/",
+    {
+      householdId: "home",
+      name: "Meu banco",
+      type: "checking",
+      initialBalanceCents: 20000,
+    },
+    201,
+  );
+  const shareInput = {
+    householdId: "home",
+    description: "Despesa em conjunto",
+    transactionDate: "2026-10-26",
+    amountCents: 10001,
+    shares: [
+      { personId: "owner-person", amountCents: 6001 },
+      { personId: "person", amountCents: 4000 },
+    ],
+  };
+  await req("POST", "/transactions/expense-shares", { ...shareInput, amountCents: 10000 }, 400);
+  await req(
+    "POST",
+    "/transactions/expense-shares",
+    {
+      ...shareInput,
+      shares: [shareInput.shares[0], { personId: "outsider", amountCents: 4000 }],
+    },
+    400,
+  );
+  assert.equal(db.select().from(transactions).all().length, 0);
+  const [mine, other] = await req("POST", "/transactions/expense-shares", shareInput, 201);
+  assert.ok(mine.expenseShareGroupId);
+  assert.equal(mine.expenseShareGroupId, other.expenseShareGroupId);
+  assert.equal(mine.status, "pending");
+
+  assert.equal(other.accountId, null);
+  assert.equal((await req("GET", `/accounts/${privateAccount.id}`)).currentBalanceCents, 20000);
+  const overdrawn = await req(
+    "POST",
+    "/accounts/",
+    {
+      householdId: "home",
+      name: "Saldo no limite",
+      type: "checking",
+      initialBalanceCents: Number.MIN_SAFE_INTEGER,
+    },
+    201,
+  );
+  await req(
+    "POST",
+    `/transactions/${mine.id}/share-confirmation`,
+    { accountId: overdrawn.id },
+    400,
+  );
+  assert.equal((await req("GET", `/transactions/${mine.id}`)).status, "pending");
+  assert.equal(
+    (await req("GET", `/accounts/${overdrawn.id}`)).currentBalanceCents,
+    Number.MIN_SAFE_INTEGER,
+  );
+
+  await req(
+    "POST",
+    `/transactions/${other.id}/share-confirmation`,
+    { accountId: privateAccount.id },
+    403,
+  );
+  await req("POST", `/transactions/${mine.id}/share-confirmation`, {
+    accountId: privateAccount.id,
+  });
+  await req("POST", `/transactions/${mine.id}/share-confirmation`, {
+    accountId: privateAccount.id,
+  });
+  assert.equal((await req("GET", `/accounts/${privateAccount.id}`)).currentBalanceCents, 13999);
+  await req("DELETE", `/transactions/${other.id}/share-group`, undefined, 400);
+  await req("DELETE", `/transactions/${mine.id}`, undefined, 400);
+  await req("PUT", `/transactions/${mine.id}`, input(), 400);
+
+  await signIn("member@example.invalid");
+  const ownAccount = await req(
+    "POST",
+    "/accounts/",
+    {
+      householdId: "home",
+      name: "Banco do membro",
+      type: "checking",
+      initialBalanceCents: 5000,
+    },
+    201,
+  );
+  await req(
+    "POST",
+    `/transactions/${other.id}/share-confirmation`,
+    { accountId: privateAccount.id },
+    404,
+  );
+  await req("POST", `/transactions/${other.id}/share-confirmation`, { accountId: ownAccount.id });
+  const hiddenShare = await req("GET", `/transactions/${mine.id}`);
+  assert.equal(hiddenShare.accountId, null);
+  assert.equal(hiddenShare.currency, "BRL");
+  assert.equal((await req("GET", `/accounts/${ownAccount.id}`)).currentBalanceCents, 1000);
+  await req("DELETE", `/transactions/${mine.id}/share-confirmation`, undefined, 403);
+  const reportPath = "/dashboard/monthly?householdId=home&month=2026-10";
+  const whole = await req("GET", reportPath);
+  assert.equal(whole.expenseCents, 10001);
+  assert.deepEqual(
+    whole.byPerson.map((row: { expenseCents: number }) => row.expenseCents).sort(),
+    [4000, 6001],
+  );
+  assert.equal((await req("GET", `${reportPath}&personId=person`)).expenseCents, 4000);
+  assert.equal((await req("GET", `${reportPath}&personId=unassigned`)).expenseCents, 0);
+  await req("DELETE", `/transactions/${other.id}/share-confirmation`);
+  assert.equal((await req("GET", `/accounts/${ownAccount.id}`)).currentBalanceCents, 5000);
+  assert.equal((await req("GET", reportPath)).pendingExpenseCents, 4000);
+
+  await signIn();
+  await req("DELETE", `/transactions/${mine.id}/share-confirmation`);
+  assert.equal((await req("GET", `/accounts/${privateAccount.id}`)).currentBalanceCents, 20000);
+  await req("DELETE", `/transactions/${mine.id}/share-group`, undefined, 204);
+  assert.equal((await req("GET", reportPath)).expenseCents, 0);
+});
+
+test("household records keep their currency and hide private account links from other logins", async () => {
+  await signIn();
+  const account = (name: string, isShared = false) =>
+    req(
+      "POST",
+      "/accounts/",
+      {
+        householdId: "home",
+        name,
+        currency: "USD",
+        type: "checking",
+        isShared,
+      },
+      201,
+    );
+  const personal = await account("Banco do titular");
+  const shared = await account("Banco da casa", true);
+  const transaction = await req(
+    "POST",
+    "/transactions/",
+    input({ accountId: personal.id, personId: "person" }),
+    201,
+  );
+  const transfer = await req(
+    "POST",
+    "/transactions/",
+    input({ type: "transfer", accountId: shared.id, transferAccountId: personal.id }),
+    201,
+  );
+  const rule = await req(
+    "POST",
+    "/recurring/",
+    {
+      householdId: "home",
+      type: "expense",
+      accountId: personal.id,
+      amountCents: 1000,
+      splits: [{ amountCents: 1000 }],
+      frequency: "monthly",
+      startsAt: "2026-10-26",
+    },
+    201,
+  );
+  const range = { from: "2026-10-26", to: "2026-10-26" };
+  await req("POST", `/recurring/${rule.id}/generate`, range);
+  assert.equal(transaction.accountId, personal.id);
+  assert.equal(rule.accountId, personal.id);
+
+  await signIn("member@example.invalid");
+  const page = await req("GET", "/transactions/?householdId=home&page=1");
+  const detail = await req("GET", `/transactions/${transaction.id}`);
+  assert.equal(detail.accountId, null);
+  assert.equal(detail.currency, "USD");
+  assert.equal(detail.canManage, false);
+  assert.ok(detail.splits.length > 0);
+  assert.equal(JSON.stringify(page).includes(personal.id), false);
+  const transferDetail = await req("GET", `/transactions/${transfer.id}`);
+  assert.equal(transferDetail.accountId, shared.id);
+  assert.equal(transferDetail.transferAccountId, null);
+  await req("GET", `/transactions/?householdId=home&accountId=${personal.id}`, undefined, 404);
+  const statement = await req("GET", `/transactions/?householdId=home&accountId=${shared.id}`);
+  assert.equal(statement[0].id, transfer.id);
+  await req("PUT", `/transactions/${transaction.id}`, input(), 404);
+  await req("DELETE", `/transactions/${transaction.id}`, undefined, 404);
+
+  const recurring = await req("GET", `/recurring/${rule.id}`);
+  assert.equal(recurring.accountId, null);
+  assert.equal(recurring.currency, "USD");
+  assert.equal(recurring.canManage, false);
+  assert.equal(JSON.stringify(await req("GET", "/recurring/")).includes(personal.id), false);
+  await req("POST", `/recurring/${rule.id}/generate`, range, 404);
+});

@@ -2,23 +2,24 @@ import { createAccountSchema, updateAccountSchema } from "@finance/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import {
-  genericArrayResponseSchema,
-  genericObjectResponseSchema,
   householdIdQuerySchema,
   idParamSchema,
+  moneyCentsProperty,
+  noContentResponseSchema,
   nullableIntegerProperty,
   nullableStringProperty,
+  recordProperties,
 } from "../lib/docs";
 import { handleRouteError } from "../lib/http";
 import {
-  archiveAccount,
   createAccount,
-  getAccount,
   listAccounts,
+  presentAccount,
   recalculateAccountBalance,
+  requireUsableAccount,
+  setAccountArchived,
   updateAccount,
 } from "../services/accounts-service";
-import { restoreResource } from "../services/archive-service";
 
 const listAccountsQuerySchema = z.object({
   householdId: z.string().min(1),
@@ -90,15 +91,38 @@ const updateAccountBodySchema = {
   },
 } as const;
 
+const accountResponseSchema = {
+  type: "object",
+  additionalProperties: true,
+  properties: {
+    ...accountBodySchema.properties,
+    ...recordProperties,
+    initialBalanceCents: moneyCentsProperty,
+    currentBalanceCents: {
+      ...moneyCentsProperty,
+      readOnly: true,
+      description: "Saldo atual após movimentos confirmados.",
+    },
+    isArchived: { type: "boolean" },
+    canUse: { type: "boolean" },
+    canManage: { type: "boolean" },
+  },
+} as const;
+
 export const accountRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/:id/restore",
     {
-      schema: { tags: ["Accounts"], summary: "Restaura cadastro arquivado", params: idParamSchema },
+      schema: {
+        tags: ["Accounts"],
+        summary: "Restaura uma conta arquivada",
+        params: idParamSchema,
+        response: { 204: noContentResponseSchema },
+      },
     },
     async (request, reply) => {
       const params = idParamsSchema.parse(request.params);
-      restoreResource("accounts", params.id);
+      setAccountArchived(params.id, false, request.identity);
       return reply.status(204).send();
     },
   );
@@ -108,7 +132,7 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
     {
       schema: {
         tags: ["Accounts"],
-        summary: "Lista contas de uma casa",
+        summary: "Lista contas pessoais do titular e contas compartilhadas na casa",
         querystring: {
           ...householdIdQuerySchema,
           properties: {
@@ -116,17 +140,17 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
             includeArchived: { type: "string", enum: ["true", "false"] },
           },
         },
-        response: { 200: genericArrayResponseSchema },
+        response: { 200: { type: "array", items: accountResponseSchema } },
       },
     },
     async (request, reply) => {
       try {
         const query = listAccountsQuerySchema.parse(request.query);
 
-        return listAccounts({
-          householdId: query.householdId,
-          includeArchived: query.includeArchived === "true",
-        });
+        return listAccounts(
+          { householdId: query.householdId, includeArchived: query.includeArchived === "true" },
+          request.identity,
+        ).map((account) => presentAccount(account, request.identity));
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -140,14 +164,18 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Accounts"],
         summary: "Busca uma conta",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: accountResponseSchema },
       },
     },
     async (request, reply) => {
       try {
         const params = idParamsSchema.parse(request.params);
 
-        return getAccount(params.id);
+        const { householdId, userId } = request.identity;
+        return presentAccount(
+          requireUsableAccount(params.id, householdId, userId),
+          request.identity,
+        );
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -162,14 +190,16 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
         summary: "Cria uma conta, cartao ou carteira",
         description: "Saldo atual e calculado pelo servidor a partir do saldo inicial.",
         body: accountBodySchema,
-        response: { 201: genericObjectResponseSchema },
+        response: { 201: accountResponseSchema },
       },
     },
     async (request, reply) => {
       try {
         const input = createAccountSchema.parse(request.body);
 
-        return reply.status(201).send(createAccount(input));
+        return reply
+          .status(201)
+          .send(presentAccount(createAccount(input, request.identity), request.identity));
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -186,7 +216,7 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
           "Saldo atual e somente leitura. Alterar saldo inicial recalcula o atual atomicamente. Moeda nao pode mudar quando ha historico.",
         params: idParamSchema,
         body: updateAccountBodySchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: accountResponseSchema },
       },
     },
     async (request, reply) => {
@@ -194,7 +224,7 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
         const params = idParamsSchema.parse(request.params);
         const input = updateAccountSchema.parse(request.body);
 
-        return updateAccount(params.id, input);
+        return presentAccount(updateAccount(params.id, input, request.identity), request.identity);
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -208,14 +238,17 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Accounts"],
         summary: "Recalcula saldo da conta a partir das transacoes confirmadas",
         params: idParamSchema,
-        response: { 200: genericObjectResponseSchema },
+        response: { 200: accountResponseSchema },
       },
     },
     async (request, reply) => {
       try {
         const params = idParamsSchema.parse(request.params);
 
-        return recalculateAccountBalance(params.id);
+        return presentAccount(
+          recalculateAccountBalance(params.id, request.identity),
+          request.identity,
+        );
       } catch (error) {
         return handleRouteError(reply, error);
       }
@@ -229,12 +262,13 @@ export const accountRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Accounts"],
         summary: "Arquiva uma conta",
         params: idParamSchema,
+        response: { 204: noContentResponseSchema },
       },
     },
     async (request, reply) => {
       try {
         const params = idParamsSchema.parse(request.params);
-        archiveAccount(params.id);
+        setAccountArchived(params.id, true, request.identity);
 
         return reply.status(204).send();
       } catch (error) {

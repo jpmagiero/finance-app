@@ -7,7 +7,19 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     "/",
     {
       config: { public: true },
-      schema: { tags: ["Health"], summary: "Verifica se a API esta online" },
+      schema: {
+        tags: ["Health"],
+        summary: "Verifica se a API está online",
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              status: { type: "string", enum: ["ok"] },
+              uptime: { type: "number", description: "Tempo de execução em segundos." },
+            },
+          },
+        },
+      },
     },
     async () => ({ status: "ok", uptime: process.uptime() }),
   );
@@ -15,7 +27,18 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
     "/ready",
     {
       config: { public: true },
-      schema: { tags: ["Health"], summary: "Verifica acesso ao banco e migration de sessoes" },
+      schema: {
+        tags: ["Health"],
+        summary: "Verifica acesso ao banco e à tabela de sessões",
+        response: {
+          200: { type: "object", properties: { status: { type: "string", enum: ["ready"] } } },
+          503: {
+            description: "Banco indisponível ou tabela de sessões ausente.",
+            type: "object",
+            properties: { status: { type: "string", enum: ["unavailable"] } },
+          },
+        },
+      },
     },
     async (_request, reply) => {
       try {

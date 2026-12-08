@@ -98,11 +98,19 @@ beforeEach(async () => {
         householdId: "home",
         name: "Synthetic bank",
         type: "checking",
+        isShared: true,
         initialBalanceCents: 1000000,
         currentBalanceCents: 1000000,
       },
-      { id: "wallet", householdId: "home", name: "Wallet", type: "cash" },
-      { id: "dollar", householdId: "home", name: "Dollar", type: "cash", currency: "USD" },
+      { id: "wallet", householdId: "home", name: "Wallet", type: "cash", isShared: true },
+      {
+        id: "dollar",
+        householdId: "home",
+        name: "Dollar",
+        type: "cash",
+        currency: "USD",
+        isShared: true,
+      },
     ])
     .run();
   db.insert(householdPeople)

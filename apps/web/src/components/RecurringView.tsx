@@ -6,7 +6,7 @@ import { dateLabel, money, today } from "../lib/money";
 import { Modal } from "./Modal";
 import { TransactionForm } from "./TransactionForm";
 
-type Rule = RecurringInput & { id: string };
+type Rule = RecurringInput & { id: string; currency: string | null; canManage: boolean };
 type Occurrence = { date: string; transactionId: string | null; deleted: boolean };
 const frequencyLabels = { daily: "Diária", weekly: "Semanal", monthly: "Mensal", yearly: "Anual" };
 
@@ -169,50 +169,48 @@ export function RecurringView({
                   {dateLabel(item.startsAt)}
                   {item.endsAt ? ` até ${dateLabel(item.endsAt)}` : " · sem fim definido"}
                 </td>
-                <td>
-                  {money(
-                    item.amountCents,
-                    data.accounts.find((account) => account.id === item.accountId)?.currency ??
-                      data.settings.currency,
-                  )}
-                </td>
+                <td>{money(item.amountCents, item.currency ?? data.settings.currency)}</td>
                 <td>{item.isActive ? "Ativa" : "Pausada"}</td>
                 <td>
-                  <div className="actions">
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={busy}
-                      aria-label={`Editar recorrência ${item.description ?? ""}`}
-                      onClick={() => {
-                        setError("");
-                        setEditing(item);
-                      }}
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => void toggle(item)}
-                    >
-                      {item.isActive ? "Pausar" : "Retomar"}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      disabled={busy || !item.isActive}
-                      aria-label={`Gerar ocorrências ${item.description ?? ""}`}
-                      onClick={() => {
-                        setError("");
-                        setPreview(null);
-                        setGenerating(item);
-                      }}
-                    >
-                      Gerar
-                    </button>
-                  </div>
+                  {item.canManage ? (
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        aria-label={`Editar recorrência ${item.description ?? ""}`}
+                        onClick={() => {
+                          setError("");
+                          setEditing(item);
+                        }}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => void toggle(item)}
+                      >
+                        {item.isActive ? "Pausar" : "Retomar"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy || !item.isActive}
+                        aria-label={`Gerar ocorrências ${item.description ?? ""}`}
+                        onClick={() => {
+                          setError("");
+                          setPreview(null);
+                          setGenerating(item);
+                        }}
+                      >
+                        Gerar
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="muted">Somente consulta</span>
+                  )}
                 </td>
               </tr>
             ))}
